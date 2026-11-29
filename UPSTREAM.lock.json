@@ -7,6 +7,7 @@
   "pgo_url_base": "https://storage.googleapis.com/chromium-optimization-profiles/pgo_profiles",
   "clang_version": "llvmorg-24-init-17044-gc3223914-1",
   "rust_version": "96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914",
+  "cpython3_version": "3@3.11.9.chromium.38",
   "toolchains": {
     "clang": {
       "version": "llvmorg-24-init-17044-gc3223914-1",

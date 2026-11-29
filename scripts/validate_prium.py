@@ -76,6 +76,9 @@ def validate_lock() -> None:
     assert toolchains['clang-runtime']['version'] == lock['clang_version']
     assert len(toolchains['clang-runtime']['sha512']) == 128
     assert toolchains['rust-toolchain']['version'] == lock['rust_version']
+    assert lock.get('cpython3_version', '').startswith('3@3.'), 'Missing or invalid cpython3_version in UPSTREAM.lock.json'
+    assert toolchains['cpython3']['version'] == lock['cpython3_version']
+    assert toolchains['cpython3']['output_path'] == 'third_party/cpython3/host'
     for key in (
         'clang',
         'clang-runtime',

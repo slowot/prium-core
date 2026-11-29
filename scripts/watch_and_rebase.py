@@ -32,11 +32,17 @@ def parse_chromium_dash_stable(payload: list[dict]) -> str | None:
 def parse_deps_metadata(deps_text: str) -> dict[str, str]:
     """Extract key subrepo pins from Chromium DEPS."""
     out: dict[str, str] = {}
-    for key in ('devtools_frontend_revision', 'dawn_revision', 'gn_version'):
+    for key in ('devtools_frontend_revision', 'dawn_revision', 'gn_version', 'cpython3_version'):
         m = re.search(rf"'{key}'\s*:\s*'([^']+)'", deps_text)
         if m:
             out[key] = m.group(1)
     return out
+
+
+def parse_dotgn_script_executable(dotgn_text: str) -> str | None:
+    """Extract top-level script_executable setting from Chromium root .gn."""
+    m = re.search(r'^\s*script_executable\s*=\s*"([^"]+)"', dotgn_text, re.M)
+    return m.group(1) if m else None
 
 
 def fetch_latest_stable_windows() -> str:
@@ -134,10 +140,16 @@ def run_self_test() -> int:
     sample_deps = (
         "  'devtools_frontend_revision': 'ec97cf3bbeea2cb623fbf97c4e3f22f5acb4d568',\n"
         "  'gn_version': 'git_revision:3357c4f51b1a9e676378c695dd9c7e9911c35ee6',\n"
+        "  'cpython3_version': 'version:3@3.11.9.chromium.38',\n"
     )
     meta = parse_deps_metadata(sample_deps)
     assert meta['devtools_frontend_revision'] == 'ec97cf3bbeea2cb623fbf97c4e3f22f5acb4d568'
     assert meta['gn_version'] == 'git_revision:3357c4f51b1a9e676378c695dd9c7e9911c35ee6'
+    assert meta['cpython3_version'] == 'version:3@3.11.9.chromium.38'
+    assert (
+        parse_dotgn_script_executable('script_executable = "//third_party/cpython3/host/bin/python3"\n')
+        == '//third_party/cpython3/host/bin/python3'
+    )
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -217,8 +229,10 @@ def main() -> int:
 
     deps_text = fetch_upstream_file(latest_ver, 'DEPS')
     pgo_name = fetch_upstream_file(latest_ver, 'chrome/build/win64.pgo.txt').strip()
+    dotgn_text = fetch_upstream_file(latest_ver, '.gn')
     meta = parse_deps_metadata(deps_text)
-    LOG.info('New release %s: DEPS=%s win64.pgo=%s', latest_ver, meta, pgo_name)
+    script_exec = parse_dotgn_script_executable(dotgn_text)
+    LOG.info('New release %s: DEPS=%s script_executable=%s win64.pgo=%s', latest_ver, meta, script_exec, pgo_name)
 
     if args.check_only:
         return 0

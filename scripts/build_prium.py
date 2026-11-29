@@ -116,10 +116,21 @@ def _get_vcvars_path(arch: str = '64') -> Path:
     return vcvars
 
 
-def _run_vc_command(args: list[str], cwd: Path) -> None:
-    cmd_input = [
+def _vc_env_setup_lines(cwd: Path) -> list[str]:
+    lines = [
         f'call "{_get_vcvars_path()}" >nul',
         'set DEPOT_TOOLS_WIN_TOOLCHAIN=0',
+        'set PYTHONUTF8=1',
+    ]
+    cpython_bin = cwd / 'third_party' / 'cpython3' / 'host' / 'bin'
+    if (cpython_bin / 'python3.exe').exists():
+        lines.append(f'set "PATH={cpython_bin};%PATH%"')
+    return lines
+
+
+def _run_vc_command(args: list[str], cwd: Path) -> None:
+    cmd_input = [
+        *_vc_env_setup_lines(cwd),
         ' '.join(f'"{a}"' for a in args),
         'exit',
         '',
@@ -135,8 +146,7 @@ def _run_vc_command(args: list[str], cwd: Path) -> None:
 
 def _invoke_vc_process(args: list[str], cwd: Path, timeout_seconds: float) -> int:
     cmd_input = [
-        f'call "{_get_vcvars_path()}" >nul',
-        'set DEPOT_TOOLS_WIN_TOOLCHAIN=0',
+        *_vc_env_setup_lines(cwd),
         ' '.join(f'"{a}"' for a in args),
         'exit',
         '',
@@ -321,6 +331,33 @@ def _ensure_tmp_dirs() -> None:
             Path(val).mkdir(parents=True, exist_ok=True)
 
 
+def _resolve_gn_gen_extra_args(source_dir: Path) -> list[str]:
+    """Return --script-executable fallback only if .gn points to a missing in-tree Python."""
+    dotgn_path = source_dir / '.gn'
+    if not dotgn_path.exists():
+        return []
+    dotgn_text = dotgn_path.read_text(encoding='utf-8', errors='replace')
+    m = re.search(r'^\s*script_executable\s*=\s*"([^"]+)"', dotgn_text, re.M)
+    if not m:
+        return []
+    script_exec = m.group(1)
+    if not script_exec.startswith('//'):
+        return []
+    rel = script_exec.lstrip('/')
+    candidates = (
+        [source_dir / f'{rel}.exe', source_dir / f'{rel}.bat', source_dir / rel]
+        if os.name == 'nt'
+        else [source_dir / rel]
+    )
+    for cand in candidates:
+        if cand.is_file():
+            probe = subprocess.run([str(cand), '--version'], capture_output=True, text=True, check=False)
+            if probe.returncode == 0:
+                return []
+    LOG.warning('Configured .gn script_executable %s missing; falling back to %s', script_exec, sys.executable)
+    return [f'--script-executable={sys.executable}']
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--track', choices=('dev', 'release'), default='release')
@@ -348,7 +385,16 @@ def main() -> int:
             [sys.executable, r'tools\gn\bootstrap\bootstrap.py', '-o', f'{args.out_dir}\\gn.exe', '--skip-generate-buildfiles'],
             cwd=source_dir,
         )
-        _run_vc_command([f'{args.out_dir}\\gn.exe', 'gen', args.out_dir, '--fail-on-unused-args'], cwd=source_dir)
+        _run_vc_command(
+            [
+                f'{args.out_dir}\\gn.exe',
+                'gen',
+                args.out_dir,
+                '--fail-on-unused-args',
+                *_resolve_gn_gen_extra_args(source_dir),
+            ],
+            cwd=source_dir,
+        )
 
     bindgen_exe = source_dir / 'third_party' / 'rust-toolchain' / 'bin' / 'bindgen.exe'
     if not bindgen_exe.exists():

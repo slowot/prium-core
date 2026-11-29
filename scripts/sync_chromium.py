@@ -8,6 +8,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -262,6 +263,7 @@ def _sync_toolchains(lock: dict, source_dir: Path, cache_dir: Path, disable_ssl:
         out_dir = source_dir / spec['output_path']
         if name in (
             'clang',
+            'cpython3',
             'rust-toolchain',
             'typescript-win64',
             'devtools-node-modules',
@@ -387,6 +389,42 @@ def _apply_patches(source_dir: Path) -> None:
             )
 
 
+def _verify_synced_toolchains(source_dir: Path) -> None:
+    """Verify critical synced toolchains and .gn script_executable are present and runnable."""
+    dotgn_path = source_dir / '.gn'
+    if dotgn_path.exists():
+        dotgn_text = dotgn_path.read_text(encoding='utf-8', errors='replace')
+        m = re.search(r'^\s*script_executable\s*=\s*"([^"]+)"', dotgn_text, re.M)
+        if m and m.group(1).startswith('//'):
+            rel = m.group(1).lstrip('/')
+            candidates = (
+                [source_dir / f'{rel}.exe', source_dir / f'{rel}.bat', source_dir / rel]
+                if os.name == 'nt'
+                else [source_dir / rel]
+            )
+            found = next((cand for cand in candidates if cand.is_file()), None)
+            if not found:
+                raise RuntimeError(
+                    f'.gn script_executable={m.group(1)!r} not found under {source_dir} '
+                    f'(checked {[str(c) for c in candidates]})'
+                )
+            subprocess.run([str(found), '--version'], check=True, capture_output=True, text=True)
+            LOG.info('Verified .gn script_executable -> %s', found)
+
+    if os.name == 'nt':
+        required_bins = (
+            'third_party/llvm-build/Release+Asserts/bin/clang-cl.exe',
+            'third_party/rust-toolchain/bin/rustc.exe',
+            'third_party/rust-toolchain/bin/bindgen.exe',
+            'third_party/ninja/ninja.exe',
+            'third_party/node/win/node.exe',
+        )
+        for rel_bin in required_bins:
+            bin_path = source_dir / rel_bin
+            if not bin_path.is_file():
+                raise RuntimeError(f'Missing required synced toolchain binary: {bin_path}')
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--track', choices=('dev', 'release'), default='release')
@@ -430,6 +468,7 @@ def main() -> int:
         _apply_overlay(source_dir)
     if not args.skip_patches:
         _apply_patches(source_dir)
+    _verify_synced_toolchains(source_dir)
     if args.cleanup_cache and cache_dir.exists():
         LOG.info('Cleaning up download cache %s to free runner disk space...', cache_dir)
         shutil.rmtree(cache_dir, ignore_errors=True)

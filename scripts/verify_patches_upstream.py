@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import os
 import re
 import shutil
@@ -174,6 +175,35 @@ def verify_patches_apply_cleanly(version: str, series_path: Path, refresh: bool 
     return results
 
 
+def verify_upstream_toolchain_contract(version: str, cache_dir: Path, refresh: bool = False) -> None:
+    """Verify upstream DEPS cpython3_version and .gn script_executable match UPSTREAM.lock.json."""
+    lock = json.loads((ROOT_DIR / 'UPSTREAM.lock.json').read_text(encoding='utf-8'))
+    assert lock['version'] == version, f"UPSTREAM.lock.json version {lock['version']} != {version}"
+
+    _resolve_deps_revisions(version, cache_dir, refresh=refresh)
+    deps_text = (cache_dir / 'DEPS').read_text(encoding='utf-8', errors='replace')
+    m_py = re.search(r"'cpython3_version'\s*:\s*'version:([^']+)'", deps_text)
+    if not m_py or m_py.group(1) != lock['cpython3_version']:
+        raise RuntimeError(
+            f"DEPS cpython3_version mismatch: upstream={m_py.group(1) if m_py else None} "
+            f"vs lock={lock.get('cpython3_version')}"
+        )
+
+    _fetch_one(version, 'main', 'main', 'main', '.gn', cache_dir, refresh)
+    dotgn_text = (cache_dir / '.gn').read_text(encoding='utf-8', errors='replace')
+    m_exec = re.search(r'^\s*script_executable\s*=\s*"([^"]+)"', dotgn_text, re.M)
+    if m_exec and m_exec.group(1).startswith('//'):
+        rel_exec = m_exec.group(1).lstrip('/')
+        covered = any(
+            rel_exec.startswith(spec['output_path'].rstrip('/') + '/')
+            for spec in lock['toolchains'].values()
+        )
+        if not covered:
+            raise RuntimeError(
+                f"Upstream .gn script_executable={m_exec.group(1)!r} is not covered by any UPSTREAM.lock.json toolchain"
+            )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', default=(ROOT_DIR / 'VERSION').read_text(encoding='utf-8').strip())
@@ -182,8 +212,12 @@ def main() -> int:
     args = parser.parse_args()
 
     results = verify_patches_apply_cleanly(args.version, args.series, refresh=args.refresh)
+    verify_upstream_toolchain_contract(args.version, CACHE_ROOT / args.version, refresh=args.refresh)
     total_files = sum(count for _, count in results)
-    print(f'verify_patches_upstream.py: ALL {len(results)} patches / {total_files} file hunks verified CLEAN against {args.version}')
+    print(
+        f'verify_patches_upstream.py: ALL {len(results)} patches / {total_files} file hunks '
+        f'and .gn/DEPS toolchain contract verified CLEAN against {args.version}'
+    )
     return 0
 
 
