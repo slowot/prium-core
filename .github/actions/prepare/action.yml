@@ -86,6 +86,7 @@ runs:
           'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\rc.exe',
           'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\mt.exe',
           'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\midl.exe',
+          'C:\Program Files (x86)\Windows Kits\10\Redist\D3D\x64\d3dcompiler_47.dll',
           $sdkDebugger
         )) {
           if (-not (Test-Path $required)) {

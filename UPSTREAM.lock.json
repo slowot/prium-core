@@ -32,7 +32,7 @@
       "sha256": "ee7a1f89733de23daf8ee035f8aebafa52410c9f4dd1f05ee12a95ce517a0953",
       "sha512": "53ecd960081a1a0ab0279c85bff1f4cba7f94491d127ca7b3cfe9d29d1ab68ec118330c19bd5d21ec312722cb105f18a33abd3b13834f95fb4cb33edbbc07d21",
       "extractor": "copy",
-      "output_path": "buildtools/win/clang-format.exe"
+      "output_path": "buildtools/win-format/clang-format.exe"
     },
     "gperf": {
       "version": "3.0.1",

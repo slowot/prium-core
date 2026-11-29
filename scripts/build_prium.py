@@ -350,7 +350,10 @@ def _verify_build_graph_inputs(source_dir: Path, out_dir_rel: str) -> None:
     missing: list[str] = []
     checked = 0
     for raw_line in inputs_res.stdout.splitlines():
-        inp = raw_line.strip().replace('\\', '/')
+        inp = raw_line.strip()
+        if len(inp) >= 2 and inp[0] == '"' and inp[-1] == '"':
+            inp = inp[1:-1]
+        inp = inp.replace('\\', '/')
         if not inp:
             continue
         norm = inp.lstrip('./')
