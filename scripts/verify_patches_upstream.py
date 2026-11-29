@@ -180,13 +180,23 @@ def verify_upstream_toolchain_contract(version: str, cache_dir: Path, refresh: b
     lock = json.loads((ROOT_DIR / 'UPSTREAM.lock.json').read_text(encoding='utf-8'))
     assert lock['version'] == version, f"UPSTREAM.lock.json version {lock['version']} != {version}"
 
-    _resolve_deps_revisions(version, cache_dir, refresh=refresh)
+    gn_rev, dt_rev, dawn_rev = _resolve_deps_revisions(version, cache_dir, refresh=refresh)
     deps_text = (cache_dir / 'DEPS').read_text(encoding='utf-8', errors='replace')
     m_py = re.search(r"'cpython3_version'\s*:\s*'version:([^']+)'", deps_text)
     if not m_py or m_py.group(1) != lock['cpython3_version']:
         raise RuntimeError(
             f"DEPS cpython3_version mismatch: upstream={m_py.group(1) if m_py else None} "
             f"vs lock={lock.get('cpython3_version')}"
+        )
+
+    _fetch_one(version, gn_rev, dt_rev, dawn_rev, 'third_party/dawn/DEPS', cache_dir, refresh)
+    dawn_deps_text = (cache_dir / 'third_party' / 'dawn' / 'DEPS').read_text(encoding='utf-8', errors='replace')
+    m_go = re.search(r"'dawn_go_version'\s*:\s*'version:([^']+)'", dawn_deps_text)
+    locked_go = lock['toolchains'].get('dawn-go', {}).get('version')
+    if not m_go or m_go.group(1) != locked_go:
+        raise RuntimeError(
+            f"dawn DEPS dawn_go_version mismatch: upstream={m_go.group(1) if m_go else None} "
+            f"vs lock={locked_go}"
         )
 
     _fetch_one(version, 'main', 'main', 'main', '.gn', cache_dir, refresh)

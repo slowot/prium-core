@@ -172,6 +172,14 @@
       "sha512": "b877d89f8d6b7bc473f343b792035c5a9d572da78b64849a2c12a48f4bde4064840fa033753a8e0758a6a1917a1d2b6e97010a1304fbbe3452a4d607777eedd6",
       "output_path": "third_party/webview2"
     },
+    "dawn-go": {
+      "version": "3@1.26.6",
+      "url": "https://chrome-infra-packages.appspot.com/dl/infra/3pp/tools/go/windows-amd64/+/version:3@1.26.6",
+      "download_filename": "go-windows-amd64-1.26.6.zip",
+      "sha256": "a058eacbccbd7d700ae8a1d8559ea8240871a73585ee1f260098158b13da88f9",
+      "sha512": "84f6854233b7c8efad047ab56f116ca0bf18e7ecf2085c6fe65b7ae1acc6f32d09bc3eecbe45f73ce48ea69f9bc95764ee1ebc051450f0fa4782eac2ba1b692a",
+      "output_path": "third_party/dawn/tools/golang/windows-amd64"
+    },
     "rust-windows-rs": {
       "version": "0.52.0",
       "url": "https://github.com/microsoft/windows-rs/archive/refs/tags/0.52.0.zip",

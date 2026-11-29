@@ -99,9 +99,11 @@ def validate_lock() -> None:
         'llvm-libclang',
         'wtl',
         'webview2',
+        'dawn-go',
     ):
         assert key in toolchains, f'Missing toolchain {key}'
         assert len(toolchains[key]['sha512']) == 128
+    assert toolchains['dawn-go']['output_path'] == 'third_party/dawn/tools/golang/windows-amd64'
     assert len(toolchains['git']['sha256']) == 64
 
 

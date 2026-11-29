@@ -417,6 +417,7 @@ def _verify_synced_toolchains(source_dir: Path) -> None:
             'third_party/llvm-libclang/bin/libclang.dll',
             'third_party/llvm-libclang/bindings/python/clang/cindex.py',
             'buildtools/win-format/clang-format.exe',
+            'third_party/dawn/tools/golang/windows-amd64/bin/go.exe',
             'third_party/rust-toolchain/bin/rustc.exe',
             'third_party/rust-toolchain/bin/bindgen.exe',
             'third_party/ninja/ninja.exe',
