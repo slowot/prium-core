@@ -88,10 +88,10 @@ check('2. Zero legacy domain mangling or plaintext encryption/spoof flags', () =
 check('3. PriumNetGuard double-guard blocks telemetry host suffixes only when !has_web_initiator', () => {
   const blockedSuffixes = ['.googleapis.com', '.gvt1.com', '.gvt2.com', '.metric.gstatic.com'];
   const blockedExact = new Set([
-    'googleapis.com', 'gvt1.com', 'gvt2.com', 'clients.google.com',
-    'clients1.google.com', 'clients2.google.com', 'clients3.google.com',
-    'clients4.google.com', 'clients5.google.com', 'clients6.google.com',
-    'sb-ssl.google.com', 'tools.google.com',
+    'googleapis.com', 'gvt1.com', 'gvt2.com', 'android.clients.google.com',
+    'clients.google.com', 'clients1.google.com', 'clients2.google.com',
+    'clients3.google.com', 'clients4.google.com', 'clients5.google.com',
+    'clients6.google.com', 'sb-ssl.google.com', 'tools.google.com',
   ]);
   const shouldSinkhole = (hasWebInitiator, rawUrl) => {
     if (hasWebInitiator) return false;
@@ -102,13 +102,24 @@ check('3. PriumNetGuard double-guard blocks telemetry host suffixes only when !h
     if (blockedExact.has(host)) return true;
     if (blockedSuffixes.some((s) => host.endsWith(s))) return true;
     if (host === 'ssl.gstatic.com' && u.pathname.startsWith('/safebrowsing')) return true;
+    if (host === 'accounts.google.com' && u.pathname.startsWith('/listaccounts')) return true;
+    if (host === 'www.google.com' && u.pathname.startsWith('/async/')) return true;
     return false;
   };
   assert.equal(shouldSinkhole(false, 'https://clientservices.googleapis.com/chrome-variations/seed'), true);
   assert.equal(shouldSinkhole(false, 'https://update.googleapis.com/service/update2/json'), true);
+  assert.equal(shouldSinkhole(false, 'https://android.clients.google.com/checkin'), true);
+  assert.equal(shouldSinkhole(false, 'https://android.clients.google.com/c2dm/register3'), true);
+  assert.equal(shouldSinkhole(false, 'https://accounts.google.com/ListAccounts?gpsia=1'), true);
+  assert.equal(shouldSinkhole(false, 'https://www.google.com/async/folae'), true);
   assert.equal(shouldSinkhole(true, 'https://clientservices.googleapis.com/chrome-variations/seed'), false);
+  assert.equal(shouldSinkhole(true, 'https://www.googleapis.com/discovery/v1/apis'), false);
   assert.equal(shouldSinkhole(true, 'https://www.google.com/recaptcha/api2/anchor'), false);
+  assert.equal(shouldSinkhole(true, 'https://www.google.com/recaptcha/api.js'), false);
+  assert.equal(shouldSinkhole(true, 'https://www.google.com/async/folae'), false);
   assert.equal(shouldSinkhole(true, 'https://accounts.google.com/ServiceLogin'), false);
+  assert.equal(shouldSinkhole(true, 'https://accounts.google.com/.well-known/openid-configuration'), false);
+  assert.equal(shouldSinkhole(true, 'https://accounts.google.com/ListAccounts?gpsia=1'), false);
   assert.equal(shouldSinkhole(false, 'https://safebrowsing.googleapis.com/v4/threatListUpdates'), true);
   assert.equal(shouldSinkhole(false, 'https://dl.google.com/release2/chrome_component'), false);
 });
@@ -141,11 +152,17 @@ check('4. PriumVault PRV1 AES-256-GCM envelope encrypt/decrypt roundtrip & tampe
   });
 });
 
-check('5. Native stealth coverage: ICU, Win fonts, Worker platform/ClientHints, Canvas math & WebGPU', () => {
+check('5. Native stealth coverage: ICU/Blink TZ, Win fonts, Sandbox handles, UA/ClientHints, Canvas math & WebGPU', () => {
+  assert.ok(combined.includes('PRIUM_CORE_SHM_HANDLE'));
+  assert.ok(combined.includes('PRIUM_CORE_BLACKBOX_HANDLE'));
   assert.ok(combined.includes('icu::TimeZone::adoptDefault'));
+  assert.ok(combined.includes('TimeZoneController::OnTimeZoneChange'));
   assert.ok(combined.includes('IsAllowedBaselineWinFontFamily'));
+  assert.ok(combined.includes('NavigatorBase::userAgent'));
   assert.ok(combined.includes('NavigatorBase::platform'));
   assert.ok(combined.includes('GetUserAgentMetadata'));
+  assert.ok(combined.includes('ConnectionFactoryImpl::Connect'));
+  assert.ok(combined.includes('CheckinRequest::Start'));
   assert.ok(combined.includes('PerturbRgbaPixelsDeterministic'));
   assert.ok(combined.includes('ComputeDomRectDimensionDelta'));
   assert.ok(combined.includes('NavigatorDeviceMemory::deviceMemory'));
@@ -203,7 +220,7 @@ if (binIdx !== -1) {
     versionOut = '';
   }
 
-  check('8. Live binary exposes PriumCoreKernel/150.0.7871.* identity & PRMKRN01 SHM support', () => {
+  check('8. Live binary exposes PriumCoreKernel/159.0.8154.* identity & PRMKRN01 SHM support', () => {
     if (versionOut.includes('PriumCoreKernel/') && versionOut.includes('prium-shm-v1')) {
       return;
     }
@@ -214,7 +231,7 @@ if (binIdx !== -1) {
         ['-NoProfile', '-Command', `(Get-Item '${escapedBin}').VersionInfo.ProductVersion`],
         { encoding: 'utf8' }
       ).trim();
-      assert.match(peVer, /^150\.0\.7871\.\d+/, `Unexpected PE ProductVersion: ${peVer}`);
+      assert.match(peVer, /^159\.0\.8154\.\d+/, `Unexpected PE ProductVersion: ${peVer}`);
       const dllPath = path.join(path.dirname(binaryPath), 'chrome.dll');
       assert.ok(fs.existsSync(dllPath), `Missing sibling chrome.dll at ${dllPath}`);
       const dllBuf = fs.readFileSync(dllPath);

@@ -1,8 +1,10 @@
+diff --git a/third_party/blink/renderer/core/xml/xslt_extensions.cc b/third_party/blink/renderer/core/xml/xslt_extensions.cc
+index 46caa3f..8f25f2e 100644
 --- a/third_party/blink/renderer/core/xml/xslt_extensions.cc
 +++ b/third_party/blink/renderer/core/xml/xslt_extensions.cc
-@@ -30,6 +30,7 @@
- #include <libxslt/extensions.h>
+@@ -31,6 +31,7 @@
  #include <libxslt/extra.h>
+ #include <libxslt/xslt.h>
  #include <libxslt/xsltutils.h>
 +#include <cstdlib>
  

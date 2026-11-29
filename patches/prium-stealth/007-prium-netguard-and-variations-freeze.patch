@@ -1,25 +1,26 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 007/012] PriumNetGuard internal telemetry sinkhole & VariationsFreeze
+Subject: [PATCH 007/012] PriumNetGuard internal telemetry sinkhole, GCM block & VariationsFreeze
 
 Adds base/prium_core/prium_net_guard.{h,cc} pre-HostResolver double-guarded
-internal phone-home sinkhole in URLLoader::ScheduleStart, freezes Finch fetches,
-strips X-Client-Data headers, and seeds SHA1EntropyProvider from PRMKRN01.
+internal phone-home sinkhole in URLLoader::ScheduleStart, blocks Google GCM
+CheckinRequest and ConnectionFactoryImpl (mtalk.google.com:5228), freezes Finch
+fetches, strips X-Client-Data headers, and seeds SHA1EntropyProvider from PRMKRN01.
 
 diff --git a/base/BUILD.gn b/base/BUILD.gn
-index 747a0f5..a35b4f9 100644
+index df0dd15..035c357 100644
 --- a/base/BUILD.gn
 +++ b/base/BUILD.gn
-@@ -233,6 +233,8 @@ component("base") {
+@@ -251,6 +251,8 @@ component("base") {
+     "prium_core/prium_blackbox_logger.cc",
      "prium_core/prium_blackbox_logger.h",
      "prium_core/prium_shm_config.cc",
-     "prium_core/prium_shm_config.h",
 +    "prium_core/prium_net_guard.cc",
 +    "prium_core/prium_net_guard.h",
+     "prium_core/prium_shm_config.h",
+     "prium_core/prium_stealth_math.h",
      "allocator/allocator_check.cc",
-     "allocator/allocator_check.h",
-     "allocator/dispatcher/configuration.h",
 diff --git a/components/variations/entropy_provider.cc b/components/variations/entropy_provider.cc
-index e9e3fc9..e02d724 100644
+index e9e3fc9..fc7770f 100644
 --- a/components/variations/entropy_provider.cc
 +++ b/components/variations/entropy_provider.cc
 @@ -8,6 +8,7 @@
@@ -37,7 +38,7 @@ index e9e3fc9..e02d724 100644
 +  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
 +  const std::string seed_entropy =
 +      prium_cfg.is_loaded() ? base::NumberToString(prium_cfg.seed())
-+                          : entropy_source_;
++                            : entropy_source_;
    std::string input = base::StrCat(
 -      {entropy_source_, randomization_seed == 0
 -                            ? trial_name
@@ -49,7 +50,7 @@ index e9e3fc9..e02d724 100644
    base::SHA1Digest sha1_hash = base::SHA1Hash(base::as_byte_span(input));
    uint64_t bits = base::U64FromLittleEndian(base::span(sha1_hash).first<8u>());
 diff --git a/components/variations/net/variations_http_headers.cc b/components/variations/net/variations_http_headers.cc
-index 5d35d51..f7ed1b7 100644
+index 5d35d51..2f696c2 100644
 --- a/components/variations/net/variations_http_headers.cc
 +++ b/components/variations/net/variations_http_headers.cc
 @@ -6,6 +6,7 @@
@@ -71,30 +72,90 @@ index 5d35d51..f7ed1b7 100644
    // 1. We only transmit to Google owned domains which can evaluate
    // experiments.
 diff --git a/components/variations/service/variations_service.cc b/components/variations/service/variations_service.cc
-index c4710d8..27fc031 100644
+index b65a0d3..7df129b 100644
 --- a/components/variations/service/variations_service.cc
 +++ b/components/variations/service/variations_service.cc
-@@ -13,6 +13,7 @@
+@@ -16,6 +16,7 @@
  #include <utility>
  #include <vector>
  
 +#include "base/prium_core/prium_shm_config.h"
  #include "base/base64.h"
  #include "base/command_line.h"
- #include "base/debug/crash_logging.h"
-@@ -620,6 +621,10 @@ void VariationsService::EnableFetchForTesting() {
- }
+ #include "base/containers/fixed_flat_set.h"
+@@ -741,6 +742,10 @@ void VariationsService::EnableFetchForTesting() {
  
  void VariationsService::DoActualFetch() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
 +  if (prium_core::PriumShmConfig::Get().is_loaded()) {
 +    // PriumVariationsFreeze: prevent unauthenticated Finch seed fetch.
 +    return;
 +  }
-   DoFetchFromURL(variations_server_url_, false);
+   // Normally, there shouldn't be a fetch in progress when this fires.
+   // However it's not impossible - for example if Chrome was paused (e.g. in a
+   // debugger or if the machine was suspended) and the previous request hasn't
+diff --git a/google_apis/gcm/engine/checkin_request.cc b/google_apis/gcm/engine/checkin_request.cc
+index 3055513..c8236be 100644
+--- a/google_apis/gcm/engine/checkin_request.cc
++++ b/google_apis/gcm/engine/checkin_request.cc
+@@ -8,6 +8,8 @@
+ #include <string>
+ #include <utility>
+ 
++#include "base/prium_core/prium_blackbox_logger.h"
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/functional/bind.h"
+ #include "base/location.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -132,6 +134,11 @@ CheckinRequest::~CheckinRequest() = default;
+ 
+ void CheckinRequest::Start() {
+   DCHECK(io_task_runner_->RunsTasksInCurrentSequence());
++  if (prium_core::PriumShmConfig::Get().is_loaded()) {
++    prium_core::PriumBlackboxLogger::Get().EmitEvent(
++        "netguard_sinkhole", "android.clients.google.com/checkin|gcm_checkin");
++    return;
++  }
+   DCHECK(!url_loader_.get());
+ 
+   checkin_proto::AndroidCheckinRequest request;
+diff --git a/google_apis/gcm/engine/connection_factory_impl.cc b/google_apis/gcm/engine/connection_factory_impl.cc
+index 3f05816..66865f0 100644
+--- a/google_apis/gcm/engine/connection_factory_impl.cc
++++ b/google_apis/gcm/engine/connection_factory_impl.cc
+@@ -7,6 +7,8 @@
+ #include <memory>
+ #include <string>
+ 
++#include "base/prium_core/prium_blackbox_logger.h"
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/check_is_test.h"
+ #include "base/functional/bind.h"
+ #include "base/location.h"
+@@ -111,6 +113,11 @@ ConnectionHandler* ConnectionFactoryImpl::GetConnectionHandler() const {
  }
  
+ void ConnectionFactoryImpl::Connect() {
++  if (prium_core::PriumShmConfig::Get().is_loaded()) {
++    prium_core::PriumBlackboxLogger::Get().EmitEvent(
++        "netguard_sinkhole", "mtalk.google.com:5228|gcm_connect");
++    return;
++  }
+   if (!connection_handler_) {
+     connection_handler_ = CreateConnectionHandler(
+         base::Milliseconds(kReadTimeoutMs), read_callback_, write_callback_,
+@@ -135,6 +142,9 @@ ConnectionEventTracker* ConnectionFactoryImpl::GetEventTrackerForTesting() {
+ 
+ void ConnectionFactoryImpl::ConnectWithBackoff() {
+   DCHECK(io_task_runner_->RunsTasksInCurrentSequence());
++  if (prium_core::PriumShmConfig::Get().is_loaded()) {
++    return;
++  }
+ 
+   // If a canary managed to connect while a backoff expiration was pending,
+   // just cleanup the internal state.
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index 996ba09..5a14ec3 100644
+index a03063d..18a94ec 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -14,6 +14,7 @@
@@ -105,7 +166,7 @@ index 996ba09..5a14ec3 100644
  #include "base/byte_size.h"
  #include "base/command_line.h"
  #include "base/containers/fixed_flat_set.h"
-@@ -753,6 +754,21 @@ void URLLoader::ProcessOutboundSharedStorageInterceptor() {
+@@ -755,6 +756,21 @@ void URLLoader::OnDoneBeginningTrustTokenOperation(
  void URLLoader::ScheduleStart() {
    TRACE_EVENT("loading", "URLLoader::ScheduleStart",
                net::NetLogWithSourceToFlow(url_request_->net_log()));

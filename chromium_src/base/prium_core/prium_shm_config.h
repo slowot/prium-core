@@ -13,8 +13,9 @@
 namespace prium_core {
 
 inline constexpr char kPriumKernelVersionMarker[] =
-    "PriumCoreKernel/150.0.7871.186 prium-shm-v1";
+    "PriumCoreKernel/159.0.8154.34 prium-shm-v1";
 inline constexpr char kPriumShmEnvKey[] = "PRIUM_CORE_SHM_KEY";
+inline constexpr char kPriumShmHandleEnvKey[] = "PRIUM_CORE_SHM_HANDLE";
 // 8-byte ASCII magic "PRMKRN01" (C-string literal "PRMKRN01\0" prefix).
 inline constexpr char kPriumShmMagic[8] = {'P', 'R', 'M', 'K', 'R', 'N', '0', '1'};
 inline constexpr uint32_t kPriumShmVersion = 1;
@@ -90,6 +91,8 @@ static_assert(offsetof(PriumKernelShmPayload, vault_key_id) == 1924,
 class BASE_EXPORT PriumShmConfig {
  public:
   static const PriumShmConfig& Get();
+  static void PublishInheritableHandleToEnv();
+  static void* GetInheritableHandle();
 
   bool is_loaded() const { return loaded_; }
   uint64_t seed() const { return seed_; }

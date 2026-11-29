@@ -351,7 +351,7 @@ def main() -> int:
         _run_vc_command([f'{args.out_dir}\\gn.exe', 'gen', args.out_dir, '--fail-on-unused-args'], cwd=source_dir)
 
     bindgen_exe = source_dir / 'third_party' / 'rust-toolchain' / 'bin' / 'bindgen.exe'
-    if not args.ci or not bindgen_exe.exists():
+    if not bindgen_exe.exists():
         _run_vc_command([sys.executable, r'tools\rust\build_bindgen.py', '--skip-test'], cwd=source_dir)
 
     base_objs, patched_objs = _discover_gate_targets(source_dir, args.out_dir)

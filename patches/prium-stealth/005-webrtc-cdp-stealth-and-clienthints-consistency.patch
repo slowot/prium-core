@@ -1,13 +1,14 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 005/012] WebRTC host ICE scrub, CDP stealth, Worker platform & full Client Hints alignment
+Subject: [PATCH 005/012] WebRTC host ICE scrub, CDP stealth, UA/platform & full Client Hints alignment
 
 Scrubs local non-mDNS host ICE candidates under WebRTC stealth, sets
 navigator.webdriver to false and suppresses cdc_ marker injection under passive
-CDP stealth, aligns NavigatorBase::platform across Window + Workers, and unifies
-low- & high-entropy UserAgentMetadata in embedder_support::GetUserAgentMetadata.
+CDP stealth, aligns NavigatorBase::userAgent, NavigatorBase::platform and
+embedder_support::GetUserAgent across Page + Workers, and unifies low- &
+high-entropy UserAgentMetadata in embedder_support::GetUserAgentMetadata.
 
 diff --git a/chrome/test/chromedriver/chrome/devtools_client_impl.cc b/chrome/test/chromedriver/chrome/devtools_client_impl.cc
-index 64dfc3d..a9c1bb5 100644
+index aafdeeb..131dd0d 100644
 --- a/chrome/test/chromedriver/chrome/devtools_client_impl.cc
 +++ b/chrome/test/chromedriver/chrome/devtools_client_impl.cc
 @@ -9,6 +9,7 @@
@@ -18,7 +19,7 @@ index 64dfc3d..a9c1bb5 100644
  #include "base/check.h"
  #include "base/functional/bind.h"
  #include "base/json/json_reader.h"
-@@ -570,6 +571,11 @@ Status DevToolsClientImpl::SetupTabTarget() {
+@@ -571,6 +572,11 @@ Status DevToolsClientImpl::SetupTabTarget() {
  }
  
  Status DevToolsClientImpl::SetUpDevTools() {
@@ -31,21 +32,29 @@ index 64dfc3d..a9c1bb5 100644
        (GetOwner() == nullptr || !GetOwner()->IsServiceWorker())) {
      // The method Page.addScriptToEvaluateOnNewDocument used below has no effect
 diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
-index 7a11c20..92e418a 100644
+index 8332938..06312f9 100644
 --- a/components/embedder_support/user_agent_utils.cc
 +++ b/components/embedder_support/user_agent_utils.cc
-@@ -12,8 +12,10 @@
- #include <optional>
- #include <string>
-+#include <string_view>
+@@ -14,6 +14,7 @@
  #include <vector>
  
  #include "base/android/device_info.h"
 +#include "base/prium_core/prium_shm_config.h"
  #include "base/command_line.h"
- #include "base/compiler_specific.h"
  #include "base/feature_list.h"
-@@ -642,6 +644,18 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+ #include "base/logging.h"
+@@ -483,6 +484,10 @@ std::optional<std::string> GetUserAgentFromCommandLine() {
+ }
+ 
+ std::string GetUserAgent() {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && !prium_cfg.user_agent().empty()) {
++    return prium_cfg.user_agent();
++  }
+   std::optional<std::string> custom_ua = GetUserAgentFromCommandLine();
+   if (custom_ua.has_value()) {
+     return custom_ua.value();
+@@ -640,6 +645,18 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
        GetUserAgentBrandMajorVersionListInternal(std::nullopt);
    metadata.mobile = GetMobileBitForUAMetadata();
    metadata.platform = GetPlatformForUAMetadata();
@@ -64,7 +73,7 @@ index 7a11c20..92e418a 100644
  
    // For users providing a valid user-agent override via the command line:
    // If kUACHOverrideBlank is enabled, set user-agent metadata with the
-@@ -670,6 +684,24 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+@@ -668,6 +685,24 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
    metadata.bitness = GetCpuBitness();
    metadata.wow64 = IsWoW64();
    metadata.platform_version = GetPlatformVersion();
@@ -90,7 +99,7 @@ index 7a11c20..92e418a 100644
  }
  
 diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
-index 8e12a0f..d9e27e4 100644
+index 83f427c..91e1aa8 100644
 --- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
 +++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
 @@ -4,6 +4,9 @@
@@ -103,7 +112,16 @@ index 8e12a0f..d9e27e4 100644
  #include "base/feature_list.h"
  #include "build/build_config.h"
  #include "third_party/blink/public/common/features.h"
-@@ -52,6 +55,10 @@ String NavigatorBase::userAgent() const {
+@@ -62,11 +65,19 @@ NavigatorBase::NavigatorBase(ExecutionContext* context)
+     : NavigatorLanguage(context), ExecutionContextClient(context) {}
+ 
+ String NavigatorBase::userAgent() const {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && !prium_cfg.user_agent().empty()) {
++    return String::FromUtf8(std::string_view(prium_cfg.user_agent()));
++  }
+   ExecutionContext* execution_context = GetExecutionContext();
+   return execution_context ? execution_context->UserAgent() : String();
  }
  
  String NavigatorBase::platform() const {
@@ -115,7 +133,7 @@ index 8e12a0f..d9e27e4 100644
    // We need to check the ReduceUserAgentMinorVersion feature flag for
    // Android WebView, which does not currently ship a reduced User-Agent.
 diff --git a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
-index 583f05f..29f8d6a 100644
+index 72964f4..8eddc78 100644
 --- a/third_party/blink/renderer/core/frame/navigator.cc
 +++ b/third_party/blink/renderer/core/frame/navigator.cc
 @@ -21,6 +21,7 @@
@@ -126,7 +144,7 @@ index 583f05f..29f8d6a 100644
  #include "third_party/blink/renderer/core/frame/navigator.h"
  
  #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
-@@ -98,6 +99,10 @@ bool Navigator::cookieEnabled() const {
+@@ -79,6 +80,10 @@ bool Navigator::cookieEnabled() const {
  }
  
  bool Navigator::webdriver() const {
@@ -138,18 +156,18 @@ index 583f05f..29f8d6a 100644
      return true;
  
 diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
-index 64b93ab..9679860 100644
+index 5003edf..730604c 100644
 --- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
 +++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
-@@ -36,6 +36,7 @@
- #include <string>
+@@ -39,6 +39,7 @@
  #include <utility>
+ #include <vector>
  
 +#include "base/prium_core/prium_shm_config.h"
- #include "base/compiler_specific.h"
+ #include "base/check.h"
+ #include "base/check_op.h"
  #include "base/containers/to_vector.h"
- #include "base/feature_list.h"
-@@ -2371,6 +2372,14 @@ void RTCPeerConnection::DidGenerateICECandidate(
+@@ -2625,6 +2626,14 @@ void RTCPeerConnection::DidGenerateICECandidate(
    DCHECK(!closed_);
    DCHECK(GetExecutionContext()->IsContextThread());
    DCHECK(platform_candidate);

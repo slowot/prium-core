@@ -144,6 +144,11 @@ def _extract_archive(
     extractor: str | None = None,
     sevenz_path: str | None = None,
 ) -> None:
+    if extractor == 'copy':
+        output_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(archive_path, output_dir)
+        return
+
     name_lower = archive_path.name.lower()
     use_7z = extractor == '7z' or name_lower.endswith(('.7z.exe', '.7z', '.exe'))
 
@@ -255,7 +260,16 @@ def _sync_toolchains(lock: dict, source_dir: Path, cache_dir: Path, disable_ssl:
             _verify_hash(dl_path, spec['sha256'], 'sha256')
 
         out_dir = source_dir / spec['output_path']
-        if name in ('directx-headers', 'esbuild') and out_dir.exists():
+        if name in (
+            'clang',
+            'rust-toolchain',
+            'typescript-win64',
+            'devtools-node-modules',
+            'esbuild',
+            'directx-headers',
+            'webauthn',
+            'microsoft-multimedia-redirection',
+        ) and out_dir.exists():
             shutil.rmtree(out_dir)
         LOG.info('Unpacking toolchain %s -> %s', name, spec['output_path'])
         _extract_archive(
@@ -270,7 +284,8 @@ def _sync_toolchains(lock: dict, source_dir: Path, cache_dir: Path, disable_ssl:
 def _populate_rust_toolchain(source_dir: Path) -> None:
     rust_dst = source_dir / 'third_party' / 'rust-toolchain'
     flag_file = rust_dst / 'INSTALLED_VERSION'
-    if flag_file.exists():
+    version_file = rust_dst / 'VERSION'
+    if flag_file.exists() or version_file.exists():
         return
 
     src_x64 = source_dir / 'third_party' / 'rust-toolchain-x64'

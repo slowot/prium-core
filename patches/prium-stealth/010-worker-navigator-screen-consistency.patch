@@ -6,7 +6,7 @@ NavigatorConcurrentHardware::hardwareConcurrency for both Page and Workers,
 and applies PRMKRN01 screen dimensions & devicePixelRatio in ScreenWin.
 
 diff --git a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
-index f5c0db2..bf30cee 100644
+index f5c0db2..a2dedf9 100644
 --- a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
 @@ -2,6 +2,7 @@
@@ -29,7 +29,7 @@ index f5c0db2..bf30cee 100644
  }
  
 diff --git a/third_party/blink/renderer/core/frame/navigator_device_memory.cc b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
-index 05fa33e..f621327 100644
+index 05fa33e..faebe4c 100644
 --- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
 @@ -2,6 +2,9 @@
@@ -54,18 +54,18 @@ index 05fa33e..f621327 100644
  }
  
 diff --git a/ui/display/win/screen_win.cc b/ui/display/win/screen_win.cc
-index 1ee6c26..7a21613 100644
+index 7413df5..3811733 100644
 --- a/ui/display/win/screen_win.cc
 +++ b/ui/display/win/screen_win.cc
-@@ -12,6 +12,7 @@
- #include <optional>
+@@ -13,6 +13,7 @@
  #include <sstream>
  
+ #include "base/auto_reset.h"
 +#include "base/prium_core/prium_shm_config.h"
  #include "base/callback_list.h"
  #include "base/check.h"
  #include "base/compiler_specific.h"
-@@ -1037,6 +1038,20 @@ void ScreenWin::UpdateFromDisplayInfos(
+@@ -1105,6 +1106,20 @@ void ScreenWin::UpdateFromDisplayInfosImpl(
  
    screen_win_displays_ = std::move(new_screen_win_displays);
  

@@ -6,10 +6,10 @@ AudioBuffer::copyFromChannel readback and Element DOMRect/ClientRects width/heig
 without shifting (x, y) layout origins.
 
 diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/renderer/core/dom/element.cc
-index 19def24..b83e0c2 100644
+index 1a2dc9d..08d70ec 100644
 --- a/third_party/blink/renderer/core/dom/element.cc
 +++ b/third_party/blink/renderer/core/dom/element.cc
-@@ -27,11 +27,14 @@
+@@ -27,12 +27,15 @@
  #include "third_party/blink/renderer/core/dom/element.h"
  
  #include <algorithm>
@@ -17,14 +17,15 @@ index 19def24..b83e0c2 100644
  #include <bitset>
  #include <limits>
  #include <memory>
+ #include <ranges>
  #include <utility>
  
 +#include "base/prium_core/prium_shm_config.h"
 +#include "base/prium_core/prium_stealth_math.h"
- #include "base/containers/adapters.h"
  #include "base/feature_list.h"
  #include "cc/input/snap_selection_strategy.h"
-@@ -3460,9 +3463,17 @@ Vector<gfx::RectF> Element::GetClientRectsNoAdjustment() {
+ #include "components/viz/common/surfaces/tracked_element_rects.h"
+@@ -3541,9 +3544,17 @@ Vector<gfx::RectF> Element::GetClientRectsNoAdjustment() {
    if (quads.empty()) {
      return {};
    }
@@ -43,7 +44,7 @@ index 19def24..b83e0c2 100644
    }
    return result;
  }
-@@ -3491,6 +3503,13 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
+@@ -3572,6 +3583,13 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
    DCHECK(element_layout_object);
    GetDocument().AdjustRectForScrollAndAbsoluteZoom(result,
                                                     *element_layout_object);
@@ -58,10 +59,10 @@ index 19def24..b83e0c2 100644
  }
  
 diff --git a/third_party/blink/renderer/modules/webaudio/audio_buffer.cc b/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
-index bc4c0c6..87aee01 100644
+index 9a66186..8826148 100644
 --- a/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
 +++ b/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
-@@ -28,9 +28,13 @@
+@@ -28,10 +28,14 @@
  
  #include "third_party/blink/renderer/modules/webaudio/audio_buffer.h"
  
@@ -69,13 +70,14 @@ index bc4c0c6..87aee01 100644
 +#include <cmath>
  #include <memory>
  
+ #include "base/check_op.h"
 +#include "base/prium_core/prium_shm_config.h"
  #include "base/compiler_specific.h"
 +#include "base/numerics/checked_math.h"
  #include "base/containers/span.h"
  #include "third_party/blink/renderer/bindings/modules/v8/v8_audio_buffer_options.h"
  #include "third_party/blink/renderer/modules/webaudio/base_audio_context.h"
-@@ -267,6 +271,31 @@ void AudioBuffer::copyFromChannel(NotShared<DOMFloat32Array> destination,
+@@ -266,6 +270,31 @@ void AudioBuffer::copyFromChannel(NotShared<DOMFloat32Array> destination,
    DCHECK(dst.data());
  
    dst.first(count).copy_from(src.subspan(buffer_offset, count));

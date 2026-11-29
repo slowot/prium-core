@@ -1,11 +1,12 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 009/012] Native ICU timezone adoption & Windows font enumeration isolation
+Subject: [PATCH 009/012] Native ICU timezone adoption, Blink TimeZoneController hook & Windows font isolation
 
-Adopts PriumShmConfig::timezone() directly into icu::TimeZone at renderer startup
-(main + worker consistency) and filters non-standard host-installed Windows fonts.
+Adopts PriumShmConfig::timezone() into icu::TimeZone at renderer startup, guards
+Blink TimeZoneController against host TimeZoneMonitor overrides across main
+page + Workers, and filters non-standard host-installed Windows fonts.
 
 diff --git a/content/renderer/renderer_main.cc b/content/renderer/renderer_main.cc
-index 33c60ca..5e5942e 100644
+index 3066ee6..4c625f9 100644
 --- a/content/renderer/renderer_main.cc
 +++ b/content/renderer/renderer_main.cc
 @@ -8,7 +8,9 @@
@@ -31,8 +32,76 @@ index 33c60ca..5e5942e 100644
    const base::CommandLine& command_line = *parameters.command_line;
  
  #if BUILDFLAG(IS_MAC)
+diff --git a/third_party/blink/renderer/core/timezone/timezone_controller.cc b/third_party/blink/renderer/core/timezone/timezone_controller.cc
+index 270c78b..02950e2 100644
+--- a/third_party/blink/renderer/core/timezone/timezone_controller.cc
++++ b/third_party/blink/renderer/core/timezone/timezone_controller.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "third_party/blink/renderer/core/timezone/timezone_controller.h"
+ 
++#include <string_view>
++
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+@@ -96,6 +99,17 @@ void NotifyTimezoneChangeOnMainThread() {
+ 
+ TimeZoneController::TimeZoneController() {
+   DCHECK(IsMainThread());
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && !prium_cfg.timezone().empty()) {
++    std::unique_ptr<icu::TimeZone> prium_tz(icu::TimeZone::createTimeZone(
++        icu::UnicodeString::fromUTF8(prium_cfg.timezone())));
++    if (prium_tz && *prium_tz != icu::TimeZone::getUnknown()) {
++      icu::TimeZone::adoptDefault(prium_tz.release());
++      host_timezone_id_ =
++          String::FromUtf8(std::string_view(prium_cfg.timezone()));
++      return;
++    }
++  }
+   if (!base::FeatureList::IsEnabled(kLazyBlinkTimezoneInit)) {
+     host_timezone_id_ = GetCurrentTimezoneId();
+   }
+@@ -253,19 +267,31 @@ void TimeZoneController::OnTimeZoneChange(const String& timezone_id) {
+ 
+   base::AutoLock locker(instance().lock_);
+ 
++  String effective_tz = timezone_id;
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && !prium_cfg.timezone().empty()) {
++    effective_tz = String::FromUtf8(std::string_view(prium_cfg.timezone()));
++  }
++
+   // Remember requested timezone id so we can set it when timezone
+   // override is removed.
+-  instance().host_timezone_id_ = timezone_id;
++  instance().host_timezone_id_ = effective_tz;
+ 
+   if (!HasTimeZoneOverride())
+-    SetIcuTimeZoneAndNotifyV8(timezone_id);
++    SetIcuTimeZoneAndNotifyV8(effective_tz);
+ }
+ 
+ const String& TimeZoneController::GetHostTimezoneId() {
+   lock_.AssertAcquired();
+   if (host_timezone_id_.IsNull()) {
+-    CHECK(base::FeatureList::IsEnabled(kLazyBlinkTimezoneInit));
+-    host_timezone_id_ = GetCurrentTimezoneId();
++    const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++    if (prium_cfg.is_loaded() && !prium_cfg.timezone().empty()) {
++      host_timezone_id_ =
++          String::FromUtf8(std::string_view(prium_cfg.timezone()));
++    } else {
++      CHECK(base::FeatureList::IsEnabled(kLazyBlinkTimezoneInit));
++      host_timezone_id_ = GetCurrentTimezoneId();
++    }
+   }
+   return host_timezone_id_;
+ }
 diff --git a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
-index 94e3c85..f3ee80c 100644
+index c1a11e4..4270e83 100644
 --- a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
 +++ b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
 @@ -37,7 +37,12 @@
@@ -48,7 +117,7 @@ index 94e3c85..f3ee80c 100644
  #include "base/feature_list.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/trace_event/trace_event.h"
-@@ -318,6 +323,29 @@ static inline bool DeprecatedEqualIgnoringCase(const AtomicString& a,
+@@ -299,6 +304,29 @@ static inline bool DeprecatedEqualIgnoringCase(const AtomicString& a,
    return DeprecatedEqualIgnoringCase(a, ToAtomicString(b));
  }
  
@@ -78,7 +147,7 @@ index 94e3c85..f3ee80c 100644
  static bool TypefacesMatchesFamily(const SkTypeface* tf,
                                     const AtomicString& family) {
    SkTypeface::LocalizedStrings* actual_families =
-@@ -434,6 +462,13 @@ const FontPlatformData* FontCache::CreateFontPlatformData(
+@@ -415,6 +443,13 @@ const FontPlatformData* FontCache::CreateFontPlatformData(
  
    std::string name;
  

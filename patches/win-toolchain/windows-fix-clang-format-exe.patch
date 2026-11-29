@@ -1,23 +1,26 @@
+diff --git a/third_party/blink/renderer/bindings/scripts/generate_bindings.py b/third_party/blink/renderer/bindings/scripts/generate_bindings.py
+index 83a6f9f..086017e 100644
 --- a/third_party/blink/renderer/bindings/scripts/generate_bindings.py
 +++ b/third_party/blink/renderer/bindings/scripts/generate_bindings.py
-@@ -11,6 +11,10 @@ import sys
+@@ -11,6 +11,9 @@ import sys
  import web_idl
  import bind_gen
  
-+# shutil.copy
 +import shutil
 +import os
 +
  
  def parse_output_reldirs(reldirs):
      required = ['core', 'modules']
-@@ -80,6 +84,11 @@ def parse_options(valid_tasks):
+@@ -92,6 +95,13 @@ def parse_options(valid_tasks):
  
  
  def main():
-+    # This fix build issue on Windows caused by missing google dependencies.
 +    if os.name == 'nt':
-+        if not os.path.exists('../../buildtools/win/clang-format.exe'):
++        if (
++            not os.path.exists('../../buildtools/win/clang-format.exe')
++            and os.path.exists('../../third_party/llvm-build/Release+Asserts/bin/clang-format.exe')
++        ):
 +            shutil.copy('../../third_party/llvm-build/Release+Asserts/bin/clang-format.exe', '../../buildtools/win')
 +
      dispatch_table = {

@@ -1,5 +1,5 @@
 name: Prepare Prium-Core Build Environment
-description: Reclaim disk space, configure Defender exclusions, install Python 3.12, Node 22 fallback, and sccache v0.10.0
+description: Reclaim disk space, configure Defender exclusions, install Python 3.12, Node 24 LTS, and sccache v0.10.0
 inputs:
   python-version:
     description: Python version
@@ -29,10 +29,10 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
-    - name: Set up Node.js 22 LTS fallback
+    - name: Set up Node.js 24 LTS fallback
       uses: actions/setup-node@v7
       with:
-        node-version: '22'
+        node-version: '24'
 
     - name: Install sccache v0.10.0
       shell: pwsh

@@ -6,7 +6,7 @@ Hardens WebGL/WebGL2 glReadPixels against packed 16-bit buffer overruns
 via base::CheckedNumeric + base::span and spoofs UNMASKED_VENDOR/RENDERER.
 
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index ceb4c3f..42b2985 100644
+index 44aa417..2602162 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -27,10 +27,14 @@
@@ -24,7 +24,7 @@ index ceb4c3f..42b2985 100644
  #include "base/byte_size.h"
  #include "base/compiler_specific.h"
  #include "base/feature_list.h"
-@@ -4185,6 +4189,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+@@ -4358,6 +4362,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
@@ -37,7 +37,7 @@ index ceb4c3f..42b2985 100644
          return WebGLAny(script_state,
                          String(ContextGL()->GetString(GL_RENDERER)));
        }
-@@ -4194,6 +4204,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+@@ -4367,6 +4377,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
@@ -50,7 +50,7 @@ index ceb4c3f..42b2985 100644
          return WebGLAny(script_state,
                          String(ContextGL()->GetString(GL_VENDOR)));
        }
-@@ -5341,6 +5357,62 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+@@ -5516,6 +5532,62 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
      }
      ContextGL()->ReadPixels(x, y, width, height, format, type, data);
    }

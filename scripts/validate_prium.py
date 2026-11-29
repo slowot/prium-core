@@ -70,15 +70,32 @@ def validate_lock() -> None:
     assert lock['pgo_url_base'] == 'https://storage.googleapis.com/chromium-optimization-profiles/pgo_profiles'
 
     toolchains = lock['toolchains']
-    assert toolchains['llvm']['version'] == '23.1.0'
-    assert len(toolchains['llvm']['sha512']) == 128
-    assert lock['rust_version'] == '2026-04-10'
-    for key in ('rust-x64', 'rust-x86', 'rust-arm', 'rust-windows-rs', 'nodejs', 'esbuild', 'ninja', 'gperf', 'bison-bin'):
+    assert toolchains['clang']['version'] == lock['clang_version']
+    assert toolchains['clang']['version'].startswith('llvmorg-24-')
+    assert len(toolchains['clang']['sha512']) == 128
+    assert toolchains['clang-runtime']['version'] == lock['clang_version']
+    assert len(toolchains['clang-runtime']['sha512']) == 128
+    assert toolchains['rust-toolchain']['version'] == lock['rust_version']
+    for key in (
+        'clang',
+        'clang-runtime',
+        'win-format',
+        'rust-toolchain',
+        'rust-windows-rs',
+        'nodejs',
+        'typescript-win64',
+        'devtools-node-modules',
+        'esbuild',
+        'ninja',
+        'gperf',
+        'bison-bin',
+        'directx-headers',
+        'webauthn',
+        'microsoft-multimedia-redirection',
+    ):
         assert key in toolchains, f'Missing toolchain {key}'
         assert len(toolchains[key]['sha512']) == 128
     assert len(toolchains['git']['sha256']) == 64
-    for key in ('directx-headers', 'webauthn'):
-        assert key in toolchains, f'Missing toolchain {key}'
 
 
 def validate_gn_flags() -> None:

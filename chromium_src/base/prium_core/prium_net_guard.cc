@@ -23,10 +23,11 @@ constexpr std::array<std::string_view, 4> kBlockedHostSuffixes = {
     ".metric.gstatic.com",
 };
 
-constexpr std::array<std::string_view, 12> kBlockedExactHosts = {
+constexpr std::array<std::string_view, 13> kBlockedExactHosts = {
     "googleapis.com",
     "gvt1.com",
     "gvt2.com",
+    "android.clients.google.com",
     "clients.google.com",
     "clients1.google.com",
     "clients2.google.com",
@@ -78,6 +79,12 @@ bool IsInternalTelemetryEndpoint(std::string_view host, std::string_view path) {
     }
   }
   if (host == "ssl.gstatic.com" && base::StartsWith(path, "/safebrowsing")) {
+    return true;
+  }
+  if (host == "accounts.google.com" && base::StartsWith(path, "/listaccounts")) {
+    return true;
+  }
+  if (host == "www.google.com" && base::StartsWith(path, "/async/")) {
     return true;
   }
   if ((host == "dl.google.com" || host == "dl-ssl.google.com") &&

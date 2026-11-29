@@ -6,7 +6,7 @@ zero 133-file stub fragility), defaults SafeBrowsing telemetry prefs off, and
 blocks automatic background SafeBrowsing V4 list downloads unless disabled.
 
 diff --git a/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc b/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
-index 0000001..0000002 100644
+index b1072e8..100e3b8 100644
 --- a/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
 +++ b/components/safe_browsing/core/browser/db/v4_update_protocol_manager.cc
 @@ -103,6 +103,10 @@ void V4UpdateProtocolManager::ScheduleNextUpdate(
@@ -21,10 +21,10 @@ index 0000001..0000002 100644
      DCHECK(!IsUpdateScheduled());
      return;
 diff --git a/components/safe_browsing/core/common/safe_browsing_prefs.cc b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-index 0000001..0000002 100644
+index 71ef1f8..e976ed0 100644
 --- a/components/safe_browsing/core/common/safe_browsing_prefs.cc
 +++ b/components/safe_browsing/core/common/safe_browsing_prefs.cc
-@@ -270,13 +270,13 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+@@ -356,13 +356,13 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
    registry->RegisterBooleanPref(
        prefs::kSafeBrowsingSawInterstitialScoutReporting, false);
    registry->RegisterBooleanPref(

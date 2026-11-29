@@ -1,6 +1,8 @@
 # Compiling Chromium 78 spams the console with unknown warnings.
 # This can be stopped by adding "-Wno-unknown-warning-option" to the cflags.
 
+diff --git a/build/config/win/BUILD.gn b/build/config/win/BUILD.gn
+index 1edf103..486667d 100644
 --- a/build/config/win/BUILD.gn
 +++ b/build/config/win/BUILD.gn
 @@ -69,6 +69,8 @@ config("compiler") {

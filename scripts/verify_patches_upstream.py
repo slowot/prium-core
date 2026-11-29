@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -41,9 +43,39 @@ def extract_patch_targets(patch_paths: list[Path]) -> list[str]:
     return targets
 
 
-def _resolve_deps_revisions(version: str) -> tuple[str, str, str]:
-    url = f'https://chromium.googlesource.com/chromium/src/+/refs/tags/{version}/DEPS?format=TEXT'
-    deps = base64.b64decode(urllib.request.urlopen(url, timeout=20).read()).decode('utf-8', errors='replace')
+def _urlopen_text(url: str, timeout: int = 20) -> str:
+    last_err: Exception | None = None
+    for attempt in range(5):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+            return base64.b64decode(urllib.request.urlopen(req, timeout=timeout).read()).decode('utf-8', errors='replace')
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code == 404:
+                raise
+            if exc.code in (429, 500, 502, 503, 504) and attempt < 4:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+        except (TimeoutError, urllib.error.URLError) as exc:
+            last_err = exc
+            if attempt < 4:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    assert last_err is not None
+    raise last_err
+
+
+def _resolve_deps_revisions(version: str, cache_dir: Path, refresh: bool = False) -> tuple[str, str, str]:
+    cached_deps = cache_dir / 'DEPS'
+    if cached_deps.exists() and not refresh:
+        deps = cached_deps.read_text(encoding='utf-8', errors='replace')
+    else:
+        url = f'https://chromium.googlesource.com/chromium/src/+/refs/tags/{version}/DEPS?format=TEXT'
+        deps = _urlopen_text(url, timeout=20)
+        cached_deps.parent.mkdir(parents=True, exist_ok=True)
+        cached_deps.write_text(deps, encoding='utf-8')
     gn_m = re.search(r"'gn_version':\s*'git_revision:([0-9a-f]{40})'", deps)
     dt_m = re.search(r"'devtools_frontend_revision':\s*'([0-9a-f]{40})'", deps)
     dawn_m = re.search(r"'dawn_revision':\s*'([0-9a-f]{40})'", deps)
@@ -75,9 +107,9 @@ def _fetch_one(version: str, gn_rev: str, dt_rev: str, dawn_rev: str, rel_path: 
     last_err: Exception | None = None
     for url in _candidate_urls(version, gn_rev, dt_rev, dawn_rev, rel_path):
         try:
-            raw = base64.b64decode(urllib.request.urlopen(url, timeout=20).read())
+            text = _urlopen_text(url, timeout=20)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(raw)
+            dest.write_bytes(text.encode('utf-8'))
             return rel_path
         except urllib.error.HTTPError as exc:
             last_err = exc
@@ -89,8 +121,8 @@ def _fetch_one(version: str, gn_rev: str, dt_rev: str, dawn_rev: str, rel_path: 
 
 def fetch_upstream_targets(version: str, rel_paths: list[str], refresh: bool = False) -> Path:
     cache_dir = CACHE_ROOT / version
-    gn_rev, dt_rev, dawn_rev = _resolve_deps_revisions(version)
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    gn_rev, dt_rev, dawn_rev = _resolve_deps_revisions(version, cache_dir, refresh=refresh)
+    with ThreadPoolExecutor(max_workers=4) as pool:
         futs = {pool.submit(_fetch_one, version, gn_rev, dt_rev, dawn_rev, rel, cache_dir, refresh): rel for rel in rel_paths}
         for fut in as_completed(futs):
             fut.result()
@@ -112,10 +144,12 @@ def verify_patches_apply_cleanly(version: str, series_path: Path, refresh: bool 
             shutil.copy2(src, dst)
 
         subprocess.run(['git', 'init', '-q'], cwd=tmp, check=True)
-        subprocess.run(['git', 'config', 'user.email', 'verify@prium-core.local'], cwd=tmp, check=True)
+        subprocess.run(['git', 'config', 'core.autocrlf', 'false'], cwd=tmp, check=True)
+        subprocess.run(['git', 'config', 'core.hooksPath', os.devnull], cwd=tmp, check=True)
+        subprocess.run(['git', 'config', 'user.email', 'verify@prium-core.invalid'], cwd=tmp, check=True)
         subprocess.run(['git', 'config', 'user.name', 'Prium Verifier'], cwd=tmp, check=True)
         subprocess.run(['git', 'add', '-A'], cwd=tmp, check=True)
-        subprocess.run(['git', 'commit', '-q', '-m', f'upstream {version}'], cwd=tmp, check=True)
+        subprocess.run(['git', 'commit', '--no-verify', '-q', '-m', f'upstream {version}'], cwd=tmp, check=True)
 
         for patch in patches:
             rel_patch = patch.relative_to(ROOT_DIR)

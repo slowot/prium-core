@@ -6,7 +6,7 @@ GPUAdapter vendor/architecture/description/driver consistently, and applies the
 shared PerturbRgbaPixelsDeterministic Unpremul pass in OffscreenCanvas::convertToBlob.
 
 diff --git a/services/device/battery/battery_status_manager_win.cc b/services/device/battery/battery_status_manager_win.cc
-index b75b090..f7d9614 100644
+index b75b090..82c23dd 100644
 --- a/services/device/battery/battery_status_manager_win.cc
 +++ b/services/device/battery/battery_status_manager_win.cc
 @@ -7,6 +7,7 @@
@@ -32,7 +32,7 @@ index b75b090..f7d9614 100644
  
    // Set level if available. Otherwise keep the default value which is 1.
 diff --git a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
-index 229ed84..5e79a12 100644
+index 5f1c6f5..758788f 100644
 --- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
 +++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
 @@ -7,7 +7,13 @@
@@ -49,7 +49,7 @@ index 229ed84..5e79a12 100644
  #include "base/metrics/histogram_functions.h"
  #include "base/numerics/safe_conversions.h"
  #include "base/task/single_thread_task_runner.h"
-@@ -432,6 +438,38 @@ ScriptPromise<Blob> OffscreenCanvas::convertToBlob(
+@@ -605,6 +611,38 @@ ScriptPromise<Blob> OffscreenCanvas::convertToBlob(
    base::TimeTicks start_time = base::TimeTicks::Now();
    scoped_refptr<StaticBitmapImage> image_bitmap = context_->GetImage();
    if (image_bitmap) {
@@ -89,7 +89,7 @@ index 229ed84..5e79a12 100644
          script_state, exception_state.GetContext());
      CanvasAsyncBlobCreator::ToBlobFunctionType function_type =
 diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
-index 4e4ca8d..219f08a 100644
+index 5d35a35..48e37d6 100644
 --- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
 +++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
 @@ -4,6 +4,10 @@
@@ -103,7 +103,7 @@ index 4e4ca8d..219f08a 100644
  #include "services/metrics/public/cpp/ukm_builders.h"
  #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
  #include "third_party/blink/renderer/bindings/core/v8/v8_object_builder.h"
-@@ -103,6 +107,33 @@ GPUAdapter::GPUAdapter(
+@@ -104,6 +108,33 @@ GPUAdapter::GPUAdapter(
    }
    description_ = String::FromUtf8(info.device);
    driver_ = String::FromUtf8(info.description);

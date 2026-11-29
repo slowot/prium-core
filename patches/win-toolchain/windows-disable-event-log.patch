@@ -1,9 +1,11 @@
 # Remove logging to the Windows Event Log
 # Workaround for compilation failure: https://github.com/ungoogled-software/ungoogled-chromium-windows/pull/46
 
+diff --git a/chrome/common/BUILD.gn b/chrome/common/BUILD.gn
+index df6966f..d52ea9b 100644
 --- a/chrome/common/BUILD.gn
 +++ b/chrome/common/BUILD.gn
-@@ -119,7 +119,6 @@ source_set("request_code_constants") {
+@@ -132,7 +132,6 @@ source_set("request_code_constants") {
  static_library("common_lib") {
    visibility = [
      ":*",
@@ -11,14 +13,16 @@
    ]
    sources = [
      "actor/action_result.cc",
-@@ -364,7 +363,6 @@ static_library("common_lib") {
-       "conflicts/remote_module_watcher_win.cc",
+@@ -378,7 +377,6 @@ static_library("common_lib") {
        "conflicts/remote_module_watcher_win.h",
      ]
--    deps += [ "//chrome/common/win:eventlog_messages" ]
+     deps += [
+-      "//chrome/common/win:eventlog_messages",
+       "//chrome/installer/util:isolation_support",
+     ]
  
-     public_deps += [
-       "//components/dom_distiller/core",  # Needed by chrome_content_client.cc.
+diff --git a/chrome/common/logging_chrome.cc b/chrome/common/logging_chrome.cc
+index e7f8bf1..5687552 100644
 --- a/chrome/common/logging_chrome.cc
 +++ b/chrome/common/logging_chrome.cc
 @@ -51,7 +51,6 @@
@@ -29,11 +33,10 @@
  #include "chrome/install_static/install_details.h"
  #include "sandbox/policy/switches.h"
  #endif
-@@ -511,11 +510,6 @@ void InitChromeLogging(const base::Comma
- #if BUILDFLAG(IS_WIN)
+@@ -349,10 +348,6 @@ void InitChromeLogging(const base::CommandLine& command_line,
    // Enable trace control and transport through event tracing for Windows.
    LogEventProvider::Initialize(kChromeTraceProviderName);
--
+ 
 -  // Enable logging to the Windows Event Log.
 -  SetEventSource(base::WideToASCII(
 -                     install_static::InstallDetails::Get().install_full_name()),
@@ -41,6 +44,8 @@
  #endif
  
    base::StatisticsRecorder::InitLogOnShutdown();
+diff --git a/chrome/elevation_service/BUILD.gn b/chrome/elevation_service/BUILD.gn
+index 0ce72b2..d5655ea 100644
 --- a/chrome/elevation_service/BUILD.gn
 +++ b/chrome/elevation_service/BUILD.gn
 @@ -99,7 +99,6 @@ source_set("service_lib") {
@@ -51,6 +56,8 @@
      "//chrome/install_static:install_static_util",
    ]
  }
+diff --git a/chrome/elevation_service/elevation_service_delegate.cc b/chrome/elevation_service/elevation_service_delegate.cc
+index 457e617..6c686a6 100644
 --- a/chrome/elevation_service/elevation_service_delegate.cc
 +++ b/chrome/elevation_service/elevation_service_delegate.cc
 @@ -12,7 +12,6 @@
@@ -75,6 +82,8 @@
  }
  
  base::expected<base::HeapArray<FactoryAndClsid>, HRESULT>
+diff --git a/chrome/windows_services/elevated_tracing_service/BUILD.gn b/chrome/windows_services/elevated_tracing_service/BUILD.gn
+index be389aa..05449b4 100644
 --- a/chrome/windows_services/elevated_tracing_service/BUILD.gn
 +++ b/chrome/windows_services/elevated_tracing_service/BUILD.gn
 @@ -91,7 +91,6 @@ source_set("service_lib") {
@@ -85,6 +94,16 @@
      "//chrome/install_static:install_static_util",
      "//mojo/core/embedder",
      "//services/tracing/public/cpp",
+@@ -121,7 +120,6 @@ test("elevated_tracing_service_unittests") {
+     ":tracing_service_idl",
+     "//base",
+     "//base/test:test_support",
+-    "//chrome/common/win:eventlog_provider",
+     "//chrome/install_static:install_static_util",
+     "//chrome/install_static/test:test_support",
+     "//chrome/windows_services/service_program:common",
+diff --git a/chrome/windows_services/elevated_tracing_service/elevated_tracing_service_delegate.cc b/chrome/windows_services/elevated_tracing_service/elevated_tracing_service_delegate.cc
+index 9231694..2123737 100644
 --- a/chrome/windows_services/elevated_tracing_service/elevated_tracing_service_delegate.cc
 +++ b/chrome/windows_services/elevated_tracing_service/elevated_tracing_service_delegate.cc
 @@ -15,7 +15,6 @@

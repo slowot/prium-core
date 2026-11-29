@@ -7,44 +7,41 @@ and BaseRenderingContext2D::getImageDataInternal so full-surface exports and
 sub-rectangle readbacks produce 100% consistent pixels.
 
 diff --git a/base/BUILD.gn b/base/BUILD.gn
-index 173afea..2f8a1d3 100644
+index 1076d57..03624b5 100644
 --- a/base/BUILD.gn
 +++ b/base/BUILD.gn
-@@ -233,6 +233,7 @@ component("base") {
+@@ -250,6 +250,7 @@ component("base") {
+   sources = [
+     "prium_core/prium_shm_config.cc",
+     "prium_core/prium_shm_config.h",
++    "prium_core/prium_stealth_math.h",
+     "allocator/allocator_check.cc",
      "allocator/allocator_check.h",
      "allocator/dispatcher/configuration.h",
-     "allocator/dispatcher/dispatcher.cc",
-+    "prium_core/prium_stealth_math.h",
-     "allocator/dispatcher/dispatcher.h",
-     "allocator/dispatcher/initializer.h",
-     "allocator/dispatcher/internal/dispatch_data.cc",
 diff --git a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-index ce8231f..4e91a8d 100644
+index 09c4ad4..a47c86b 100644
 --- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 +++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-@@ -33,9 +33,17 @@
+@@ -33,7 +33,15 @@
  #include <memory>
  #include <utility>
  
 +#include "base/prium_core/prium_shm_config.h"
 +#include "base/prium_core/prium_stealth_math.h"
+ #include "base/auto_reset.h"
 +#include "base/compiler_specific.h"
 +#include "base/containers/span.h"
- #include "base/feature_list.h"
- #include "base/functional/callback_helpers.h"
- #include "base/location.h"
 +#include "cc/paint/paint_image.h"
 +#include "third_party/blink/renderer/platform/graphics/unaccelerated_static_bitmap_image.h"
 +#include "third_party/skia/include/core/SkBitmap.h"
 +#include "third_party/skia/include/core/SkImageInfo.h"
- #include "base/metrics/histogram.h"
- #include "base/metrics/histogram_functions.h"
- #include "base/metrics/histogram_macros.h"
-@@ -162,6 +170,43 @@
- // These values come from the WhatWG spec.
+ #include "base/feature_list.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/location.h"
+@@ -169,6 +177,43 @@ BASE_FEATURE(kOneCopyCanvasCapture,
  constexpr int kDefaultCanvasWidth = 300;
  constexpr int kDefaultCanvasHeight = 150;
-+
+ 
 +scoped_refptr<StaticBitmapImage> PerturbCanvasSnapshotIfEnabled(
 +    scoped_refptr<StaticBitmapImage> image_bitmap) {
 +  if (!image_bitmap) {
@@ -81,12 +78,13 @@ index ce8231f..4e91a8d 100644
 +  }
 +  return image_bitmap;
 +}
- 
++
  // A default value of quality argument for toDataURL and toBlob
  // It is in an invalid range (outside 0.0 - 1.0) so that it will not be
-@@ -1309,7 +1349,8 @@ String HTMLCanvasElement::ToDataURLInternal(
-       ImageEncoderUtils::ToEncodingMimeType(
-           mime_type, ImageEncoderUtils::kEncodeReasonToDataURL);
+ // misinterpreted as a user-input value
+@@ -1477,7 +1522,8 @@ String HTMLCanvasElement::ToDataURLInternal(
+   ImageEncodingMimeType encoding_mime_type =
+       ImageEncoderUtils::ToEncodingMimeType(mime_type);
  
 -  scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
 +  scoped_refptr<StaticBitmapImage> image_bitmap =
@@ -94,8 +92,8 @@ index ce8231f..4e91a8d 100644
    if (image_bitmap) {
      std::unique_ptr<ImageDataBuffer> data_buffer =
          ImageDataBuffer::Create(image_bitmap);
-@@ -1420,7 +1461,8 @@ void HTMLCanvasElement::toBlob(V8BlobCallback* callback,
-           mime_type, ImageEncoderUtils::kEncodeReasonToBlobCallback);
+@@ -1581,7 +1627,8 @@ void HTMLCanvasElement::toBlob(V8BlobCallback* callback,
+       ImageEncoderUtils::ToEncodingMimeType(mime_type);
  
    CanvasAsyncBlobCreator* async_creator = nullptr;
 -  scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(kBackBuffer);
@@ -105,22 +103,22 @@ index ce8231f..4e91a8d 100644
      auto* options = ImageEncodeOptions::Create();
      options->setType(ImageEncoderUtils::MimeTypeName(encoding_mime_type));
 diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-index f939e8d..21d8b5c 100644
+index 95fa446..fdb58e1 100644
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-@@ -11,7 +11,11 @@
- #include <optional>
+@@ -16,7 +16,11 @@
  #include <utility>
  
+ #include "base/byte_size.h"
 +#include "base/prium_core/prium_shm_config.h"
 +#include "base/prium_core/prium_stealth_math.h"
  #include "base/check.h"
 +#include "base/compiler_specific.h"
 +#include "base/containers/span.h"
  #include "base/check_op.h"
+ #include "base/feature_list.h"
  #include "base/location.h"
- #include "base/memory/scoped_refptr.h"
-@@ -511,6 +514,24 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
+@@ -1517,6 +1521,24 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
            snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
        DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
      }

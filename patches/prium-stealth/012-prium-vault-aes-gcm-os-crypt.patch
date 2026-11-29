@@ -6,10 +6,10 @@ PRMKRN01 vault_master_key, preserving seamless DPAPI legacy key decryption
 and guaranteeing zero plaintext credential storage.
 
 diff --git a/components/os_crypt/async/browser/dpapi_key_provider.cc b/components/os_crypt/async/browser/dpapi_key_provider.cc
-index 5ecbff3..018826c 100644
+index 66dbfff..e2ff076 100644
 --- a/components/os_crypt/async/browser/dpapi_key_provider.cc
 +++ b/components/os_crypt/async/browser/dpapi_key_provider.cc
-@@ -9,7 +9,11 @@
+@@ -8,7 +8,11 @@
  
  #include <wincrypt.h>
  
@@ -21,7 +21,7 @@ index 5ecbff3..018826c 100644
  #include "base/compiler_specific.h"
  #include "base/logging.h"
  #include "base/metrics/histogram_functions.h"
-@@ -35,6 +39,33 @@ constexpr char kKeyTag[] = "v10";
+@@ -34,6 +38,33 @@ constexpr char kKeyTag[] = "v10";
  // Key prefix for a key encrypted with DPAPI. This must match kDPAPIKeyPrefix in
  // os_crypt_win.cc to ensure the same key can be decrypted successfully.
  constexpr uint8_t kDPAPIKeyPrefix[] = {'D', 'P', 'A', 'P', 'I'};
@@ -55,7 +55,7 @@ index 5ecbff3..018826c 100644
  
  std::optional<std::vector<uint8_t>> DecryptKeyWithDPAPI(
      base::span<const uint8_t> ciphertext) {
-@@ -79,6 +110,28 @@ DPAPIKeyProvider::GetKeyInternal() {
+@@ -78,6 +109,28 @@ DPAPIKeyProvider::GetKeyInternal() {
      return base::unexpected(KeyStatus::kKeyDecodeFailure);
    }
  
@@ -85,7 +85,7 @@ index 5ecbff3..018826c 100644
      return base::unexpected(KeyStatus::kKeyTooShort);
    }
 diff --git a/components/os_crypt/async/browser/os_crypt_win.cc b/components/os_crypt/async/browser/os_crypt_win.cc
-index 59482db..44f1e10 100644
+index 59482db..b96b58f 100644
 --- a/components/os_crypt/async/browser/os_crypt_win.cc
 +++ b/components/os_crypt/async/browser/os_crypt_win.cc
 @@ -11,7 +11,12 @@

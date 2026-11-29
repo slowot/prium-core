@@ -3,7 +3,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
+#include <cstdlib>
 #include <cstring>
+#include <cwchar>
+#include <mutex>
 #include <string_view>
 
 #include "base/compiler_specific.h"
@@ -17,6 +22,30 @@
 namespace prium_core {
 
 namespace {
+
+#if BUILDFLAG(IS_WIN)
+std::atomic<HANDLE> g_inheritable_shm_handle{nullptr};
+
+HANDLE ParseHandleEnvVar(const wchar_t* name) {
+  wchar_t buf[64] = {};
+  DWORD len = ::GetEnvironmentVariableW(name, buf, 64);
+  if (len == 0 || len >= 64) {
+    return nullptr;
+  }
+  errno = 0;
+  wchar_t* end = nullptr;
+  unsigned long long val = std::wcstoull(buf, &end, 10);
+  if (errno != 0 || end == buf || *end != L'\0' || val == 0) {
+    return nullptr;
+  }
+  HANDLE candidate = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(val));
+  DWORD flags = 0;
+  if (!::GetHandleInformation(candidate, &flags)) {
+    return nullptr;
+  }
+  return candidate;
+}
+#endif
 
 uint32_t ComputeCrc32Ieee(base::span<const uint8_t> data) {
   uint32_t crc = 0xFFFFFFFFu;
@@ -44,6 +73,55 @@ const PriumShmConfig& PriumShmConfig::Get() {
   return *instance;
 }
 
+// static
+void PriumShmConfig::PublishInheritableHandleToEnv() {
+#if BUILDFLAG(IS_WIN)
+  static std::once_flag once;
+  std::call_once(once, []() {
+    wchar_t shm_name[512] = {};
+    DWORD env_len =
+        ::GetEnvironmentVariableW(L"PRIUM_CORE_SHM_KEY", shm_name, 512);
+    if (env_len == 0 || env_len >= 512) {
+      return;
+    }
+    HANDLE mapping = ::OpenFileMappingW(FILE_MAP_READ, FALSE, shm_name);
+    ::SecureZeroMemory(shm_name, sizeof(shm_name));
+    if (!mapping) {
+      return;
+    }
+    HANDLE inheritable = nullptr;
+    const BOOL dup_ok = ::DuplicateHandle(
+        ::GetCurrentProcess(), mapping, ::GetCurrentProcess(), &inheritable,
+        FILE_MAP_READ, /*bInheritHandle=*/TRUE, 0);
+    ::CloseHandle(mapping);
+    if (!dup_ok || !inheritable) {
+      return;
+    }
+    g_inheritable_shm_handle.store(inheritable, std::memory_order_release);
+    std::wstring handle_str =
+        std::to_wstring(reinterpret_cast<uintptr_t>(inheritable));
+    ::SetEnvironmentVariableW(L"PRIUM_CORE_SHM_HANDLE", handle_str.c_str());
+  });
+#endif
+}
+
+// static
+void* PriumShmConfig::GetInheritableHandle() {
+#if BUILDFLAG(IS_WIN)
+  HANDLE h = g_inheritable_shm_handle.load(std::memory_order_acquire);
+  if (!h) {
+    return nullptr;
+  }
+  DWORD flags = 0;
+  if (!::GetHandleInformation(h, &flags)) {
+    return nullptr;
+  }
+  return static_cast<void*>(h);
+#else
+  return nullptr;
+#endif
+}
+
 PriumShmConfig::PriumShmConfig() {
   LoadFromEnvironment();
 }
@@ -57,15 +135,22 @@ PriumShmConfig::~PriumShmConfig() {
 
 void PriumShmConfig::LoadFromEnvironment() {
 #if BUILDFLAG(IS_WIN)
-  wchar_t shm_name[512] = {};
-  DWORD env_len =
-      ::GetEnvironmentVariableW(L"PRIUM_CORE_SHM_KEY", shm_name, 512);
-  if (env_len == 0 || env_len >= 512) {
-    return;
+  bool owns_handle = false;
+  HANDLE mapping = ParseHandleEnvVar(L"PRIUM_CORE_SHM_HANDLE");
+  if (mapping) {
+    owns_handle =
+        (mapping != g_inheritable_shm_handle.load(std::memory_order_acquire));
+  } else {
+    wchar_t shm_name[512] = {};
+    DWORD env_len =
+        ::GetEnvironmentVariableW(L"PRIUM_CORE_SHM_KEY", shm_name, 512);
+    if (env_len == 0 || env_len >= 512) {
+      return;
+    }
+    mapping = ::OpenFileMappingW(FILE_MAP_READ, FALSE, shm_name);
+    ::SecureZeroMemory(shm_name, sizeof(shm_name));
+    owns_handle = true;
   }
-
-  HANDLE mapping = ::OpenFileMappingW(FILE_MAP_READ, FALSE, shm_name);
-  ::SecureZeroMemory(shm_name, sizeof(shm_name));
   if (!mapping) {
     return;
   }
@@ -73,14 +158,18 @@ void PriumShmConfig::LoadFromEnvironment() {
   const void* view =
       ::MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, kPriumShmPayloadSize);
   if (!view) {
-    ::CloseHandle(mapping);
+    if (owns_handle) {
+      ::CloseHandle(mapping);
+    }
     return;
   }
 
   std::array<uint8_t, kPriumShmPayloadSize> raw_bytes{};
   UNSAFE_TODO(std::memcpy(raw_bytes.data(), view, kPriumShmPayloadSize));
   ::UnmapViewOfFile(view);
-  ::CloseHandle(mapping);
+  if (owns_handle) {
+    ::CloseHandle(mapping);
+  }
 
   PriumKernelShmPayload local_copy{};
   UNSAFE_TODO(std::memcpy(&local_copy, raw_bytes.data(),

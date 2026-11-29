@@ -2,14 +2,15 @@ From: Prium-Core Maintainers <noreply@prium-core.invalid>
 Subject: [PATCH 006/012] Structured JSONL blackbox crash & stealth telemetry
 
 Adds base/prium_core/prium_blackbox_logger.{h,cc} inside //base emitting
-redacted JSONL telemetry records to PRIUM_CORE_BLACKBOX_LOG when set, and
-safely no-oping without allocation or I/O when unset.
+redacted JSONL telemetry records to inherited PRIUM_CORE_BLACKBOX_HANDLE (across
+Windows sandbox boundaries) or PRIUM_CORE_BLACKBOX_LOG when set, safely
+no-oping without allocation or I/O when unset.
 
 diff --git a/base/BUILD.gn b/base/BUILD.gn
-index 173afea..747a0f5 100644
+index 03624b5..df0dd15 100644
 --- a/base/BUILD.gn
 +++ b/base/BUILD.gn
-@@ -229,6 +229,8 @@ source_set("asan_raw_ptr_service") {
+@@ -248,6 +248,8 @@ source_set("asan_raw_ptr_service") {
  # directory) which should use source_set as is recommended for GN targets).
  component("base") {
    sources = [
@@ -17,9 +18,9 @@ index 173afea..747a0f5 100644
 +    "prium_core/prium_blackbox_logger.h",
      "prium_core/prium_shm_config.cc",
      "prium_core/prium_shm_config.h",
-     "allocator/allocator_check.cc",
+     "prium_core/prium_stealth_math.h",
 diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
-index ca05591..72abbcb 100644
+index 10a10ca..9943883 100644
 --- a/chrome/app/chrome_main_delegate.cc
 +++ b/chrome/app/chrome_main_delegate.cc
 @@ -9,6 +9,7 @@
@@ -30,7 +31,13 @@ index ca05591..72abbcb 100644
  #include "base/prium_core/prium_shm_config.h"
  #include "base/base_paths.h"
  #include "base/check.h"
-@@ -1063,6 +1064,9 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+@@ -1416,11 +1417,15 @@ std::optional<int> ChromeMainDelegate::BasicStartupComplete() {
+ #if BUILDFLAG(IS_WIN) && !defined(BUILDING_CHROME_RENDERER)
+   if (is_browser) {
+     prium_core::PriumShmConfig::PublishInheritableHandleToEnv();
++    prium_core::PriumBlackboxLogger::PublishInheritableHandleToEnv();
+   }
+ #endif
  
    // Eagerly hydrate PRMKRN01 shared memory configuration before renderer fork.
    (void)prium_core::PriumShmConfig::Get();
@@ -38,5 +45,29 @@ index ca05591..72abbcb 100644
 +      "kernel_startup",
 +      prium_core::PriumShmConfig::Get().is_loaded() ? "shm_loaded" : "shm_absent");
  
-   const base::CommandLine& command_line =
-       *base::CommandLine::ForCurrentProcess();
+   if (!IsInitFeatureListEarly()) {
+     chrome::RegisterPathProvider();
+diff --git a/content/browser/child_process_launcher_helper_win.cc b/content/browser/child_process_launcher_helper_win.cc
+index 7001aa7..af84cc8 100644
+--- a/content/browser/child_process_launcher_helper_win.cc
++++ b/content/browser/child_process_launcher_helper_win.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "content/browser/child_process_launcher_helper.h"
+ 
++#include "base/prium_core/prium_blackbox_logger.h"
+ #include "base/prium_core/prium_shm_config.h"
+ #include "base/base_switches.h"
+ #include "base/files/file_path.h"
+@@ -140,6 +141,11 @@ bool ChildProcessLauncherHelper::BeforeLaunchOnLauncherThread(
+       options->handles_to_inherit.push_back(
+           reinterpret_cast<HANDLE>(shm_handle));
+     }
++    if (void* blackbox_handle =
++            prium_core::PriumBlackboxLogger::GetInheritableHandle()) {
++      options->handles_to_inherit.push_back(
++          reinterpret_cast<HANDLE>(blackbox_handle));
++    }
+   }
+   return true;
+ }

@@ -2,7 +2,12 @@
 #include "base/prium_core/prium_blackbox_logger.h"
 
 #include <array>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <cstdlib>
+#include <cwchar>
+#include <mutex>
 
 #include "base/no_destructor.h"
 #include "base/strings/string_util.h"
@@ -16,6 +21,30 @@
 namespace prium_core {
 
 namespace {
+
+#if BUILDFLAG(IS_WIN)
+std::atomic<HANDLE> g_inheritable_blackbox_handle{nullptr};
+
+HANDLE ParseHandleEnvVar(const wchar_t* name) {
+  wchar_t buf[64] = {};
+  DWORD len = ::GetEnvironmentVariableW(name, buf, 64);
+  if (len == 0 || len >= 64) {
+    return nullptr;
+  }
+  errno = 0;
+  wchar_t* end = nullptr;
+  unsigned long long val = std::wcstoull(buf, &end, 10);
+  if (errno != 0 || end == buf || *end != L'\0' || val == 0) {
+    return nullptr;
+  }
+  HANDLE candidate = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(val));
+  DWORD flags = 0;
+  if (!::GetHandleInformation(candidate, &flags)) {
+    return nullptr;
+  }
+  return candidate;
+}
+#endif
 
 std::string EscapeJsonString(std::string_view raw) {
   std::string out;
@@ -55,14 +84,68 @@ PriumBlackboxLogger& PriumBlackboxLogger::Get() {
   return *instance;
 }
 
+// static
+void PriumBlackboxLogger::PublishInheritableHandleToEnv() {
+#if BUILDFLAG(IS_WIN)
+  static std::once_flag once;
+  std::call_once(once, []() {
+    wchar_t path_buf[1024] = {};
+    DWORD len =
+        ::GetEnvironmentVariableW(L"PRIUM_CORE_BLACKBOX_LOG", path_buf, 1024);
+    if (len == 0 || len >= 1024) {
+      return;
+    }
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.lpSecurityDescriptor = nullptr;
+    sa.bInheritHandle = TRUE;
+    HANDLE file = ::CreateFileW(
+        path_buf, FILE_APPEND_DATA | SYNCHRONIZE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE || !file) {
+      return;
+    }
+    g_inheritable_blackbox_handle.store(file, std::memory_order_release);
+    std::wstring handle_str =
+        std::to_wstring(reinterpret_cast<uintptr_t>(file));
+    ::SetEnvironmentVariableW(L"PRIUM_CORE_BLACKBOX_HANDLE", handle_str.c_str());
+  });
+#endif
+}
+
+// static
+void* PriumBlackboxLogger::GetInheritableHandle() {
+#if BUILDFLAG(IS_WIN)
+  HANDLE h = g_inheritable_blackbox_handle.load(std::memory_order_acquire);
+  if (!h || h == INVALID_HANDLE_VALUE) {
+    return nullptr;
+  }
+  DWORD flags = 0;
+  if (!::GetHandleInformation(h, &flags)) {
+    return nullptr;
+  }
+  return static_cast<void*>(h);
+#else
+  return nullptr;
+#endif
+}
+
 PriumBlackboxLogger::PriumBlackboxLogger() {
 #if BUILDFLAG(IS_WIN)
+  HANDLE h = ParseHandleEnvVar(L"PRIUM_CORE_BLACKBOX_HANDLE");
+  if (h && h != INVALID_HANDLE_VALUE) {
+    inherited_handle_ = static_cast<void*>(h);
+    enabled_ = true;
+  }
   wchar_t path_buf[1024] = {};
   DWORD len =
       ::GetEnvironmentVariableW(L"PRIUM_CORE_BLACKBOX_LOG", path_buf, 1024);
   if (len > 0 && len < 1024) {
     log_path_ = base::WideToUTF8(std::wstring_view(path_buf, len));
-    enabled_ = !log_path_.empty();
+    if (!log_path_.empty()) {
+      enabled_ = true;
+    }
   }
 #endif
 }
@@ -90,7 +173,7 @@ std::string PriumBlackboxLogger::RedactSensitive(std::string_view input) {
 }
 
 void PriumBlackboxLogger::EmitEvent(std::string_view event_name,
-                                  std::string_view detail) const {
+                                    std::string_view detail) const {
   if (!enabled_) {
     // Safe zero-overhead no-op when PRIUM_CORE_BLACKBOX_LOG is unset.
     return;
@@ -107,15 +190,23 @@ void PriumBlackboxLogger::EmitEvent(std::string_view event_name,
       ",\"pid\":" + std::to_string(pid) +
       ",\"event\":\"" + safe_event +
       "\",\"detail\":\"" + safe_detail + "\"}\n";
-  std::wstring wide_path = base::UTF8ToWide(log_path_);
-  HANDLE file = ::CreateFileW(wide_path.c_str(), FILE_APPEND_DATA,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                              OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (file != INVALID_HANDLE_VALUE) {
+  if (inherited_handle_) {
     DWORD written = 0;
-    ::WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written,
-                nullptr);
-    ::CloseHandle(file);
+    ::WriteFile(reinterpret_cast<HANDLE>(inherited_handle_), line.data(),
+                static_cast<DWORD>(line.size()), &written, nullptr);
+    return;
+  }
+  if (!log_path_.empty()) {
+    std::wstring wide_path = base::UTF8ToWide(log_path_);
+    HANDLE file = ::CreateFileW(wide_path.c_str(), FILE_APPEND_DATA,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+      DWORD written = 0;
+      ::WriteFile(file, line.data(), static_cast<DWORD>(line.size()), &written,
+                  nullptr);
+      ::CloseHandle(file);
+    }
   }
 #endif
 }

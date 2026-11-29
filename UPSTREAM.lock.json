@@ -1,19 +1,37 @@
 {
   "schema_version": 1,
-  "version": "150.0.7871.186",
+  "version": "159.0.8154.34",
   "upstream_git": "https://chromium.googlesource.com/chromium/src.git",
-  "source_tarball": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-150.0.7871.186-lite.tar.xz",
-  "source_hashes_url": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-150.0.7871.186-lite.tar.xz.hashes",
+  "source_tarball": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-159.0.8154.34-lite.tar.xz",
+  "source_hashes_url": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-159.0.8154.34-lite.tar.xz.hashes",
   "pgo_url_base": "https://storage.googleapis.com/chromium-optimization-profiles/pgo_profiles",
-  "rust_version": "2026-04-10",
+  "clang_version": "llvmorg-24-init-17044-gc3223914-1",
+  "rust_version": "96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914",
   "toolchains": {
-    "llvm": {
-      "version": "23.1.0",
-      "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.0/clang+llvm-23.1.0-x86_64-pc-windows-msvc.tar.xz",
-      "download_filename": "clang+llvm-23.1.0-x86_64-pc-windows-msvc.tar.xz",
-      "sha512": "f9880cd7209fe95167be3784070d54394c18654917060f67b4ce4935bc179d146e945690002d5e756819251a8d4ac37eda9274597e396a1015afa2d3470a7147",
-      "strip_leading_dirs": "clang+llvm-23.1.0-x86_64-pc-windows-msvc",
+    "clang": {
+      "version": "llvmorg-24-init-17044-gc3223914-1",
+      "url": "https://commondatastorage.googleapis.com/chromium-browser-clang/Win/clang-llvmorg-24-init-17044-gc3223914-1.tar.xz",
+      "download_filename": "clang-llvmorg-24-init-17044-gc3223914-1.tar.xz",
+      "sha256": "357f648893f20ac66fac54d8d6b993c7077cffb06146083c646913d89e53636d",
+      "sha512": "6f37d5d428477009dd5039d4ea1dbe8aed9277122e8067bec63ebeca204576bfe4c0325444ee5c78fec58353addd5bf5c9c96f09439d128f52a14d25c9a4e8c5",
       "output_path": "third_party/llvm-build/Release+Asserts"
+    },
+    "clang-runtime": {
+      "version": "llvmorg-24-init-17044-gc3223914-1",
+      "url": "https://commondatastorage.googleapis.com/chromium-browser-clang/Win/clang-win-runtime-library-llvmorg-24-init-17044-gc3223914-1.tar.xz",
+      "download_filename": "clang-win-runtime-library-llvmorg-24-init-17044-gc3223914-1.tar.xz",
+      "sha256": "164186406bb6e504d5fb63be872e311a67a70c5d07fbc6bac6ec927d2c7c5f01",
+      "sha512": "dcdf6ac482fc49afb483bb33b65e00f3010a6d61598ac1e5d017c31efcff4e08652f5b0554a5b119e07bbf6aa087fadbb4d4c57f344b2137c88669aae019ab42",
+      "output_path": "third_party/llvm-build/Release+Asserts"
+    },
+    "win-format": {
+      "version": "fb0bcaf406ad6f0bd6b4a6347d2abe78a94fb13e",
+      "url": "https://commondatastorage.googleapis.com/chromium-clang-format/fb0bcaf406ad6f0bd6b4a6347d2abe78a94fb13e",
+      "download_filename": "clang-format-fb0bcaf4.exe",
+      "sha256": "ee7a1f89733de23daf8ee035f8aebafa52410c9f4dd1f05ee12a95ce517a0953",
+      "sha512": "53ecd960081a1a0ab0279c85bff1f4cba7f94491d127ca7b3cfe9d29d1ab68ec118330c19bd5d21ec312722cb105f18a33abd3b13834f95fb4cb33edbbc07d21",
+      "extractor": "copy",
+      "output_path": "buildtools/win/clang-format.exe"
     },
     "gperf": {
       "version": "3.0.1",
@@ -66,51 +84,60 @@
       "strip_leading_dirs": "node-v24.12.0-win-x64",
       "output_path": "third_party/node/win"
     },
+    "typescript-win64": {
+      "version": "2@7.0.2",
+      "url": "https://chrome-infra-packages.appspot.com/dl/chromium/third_party/typescript/windows-amd64/+/version:2@7.0.2",
+      "download_filename": "typescript-windows-amd64-7.0.2.zip",
+      "sha512": "ce2af70d60403efda7f37d5924e6c8137088d919891fd421de4d145e067cd234bdf892d70935177edbc74b064417d53702b6a57501a7b494ea92af2e8b7def23",
+      "output_path": "third_party/typescript/windows-amd64/src"
+    },
+    "devtools-node-modules": {
+      "version": "c67f72622077f8d20a0d641e63f95772120577b846ace3e3d434db9f13188350",
+      "url": "https://storage.googleapis.com/chromium-nodejs/devtools-frontend/c67f72622077f8d20a0d641e63f95772120577b846ace3e3d434db9f13188350",
+      "download_filename": "devtools-node-modules-c67f72622077.tar.gz",
+      "sha256": "c67f72622077f8d20a0d641e63f95772120577b846ace3e3d434db9f13188350",
+      "sha512": "188432a6e8d9c8583d20aa0295fd60a8301982c9cce54b4fc77e5e58570950bec2645a5b01a191e7eeedd296887c1194fb6907093954ff7d6a6484be0c7468d6",
+      "output_path": "third_party/devtools-frontend/src/node_modules"
+    },
     "esbuild": {
-      "version": "0.25.1",
-      "url": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.25.1.tgz",
-      "download_filename": "esbuild-win32-x64-0.25.1.tgz",
-      "sha512": "63511075c7f031279037fba347955ac8b389d411da2beb2cca4d001333e30beb759484e0b2771c3ea1636fa57e2ec4e9ffd228bf8cac7e3c4b68627d44fb6456",
+      "version": "0.28.2",
+      "url": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.28.2.tgz",
+      "download_filename": "esbuild-win32-x64-0.28.2.tgz",
+      "sha512": "e5e6e9c6bde758cceb2ffae7508ef9e4992e79ed1b1cbfc6ab459317d96f729bfbdf0029e5ebbc31f0548162bd6e15af6638fbc97f1eb5fffcb48f0d7b2ebde6",
       "strip_leading_dirs": "package",
       "output_path": "third_party/devtools-frontend/src/third_party/esbuild"
     },
     "directx-headers": {
-      "version": "62c23d5ec700659453c6fe89d296554b2a5e7edc",
-      "url": "https://github.com/microsoft/DirectX-Headers/archive/62c23d5ec700659453c6fe89d296554b2a5e7edc.zip",
-      "download_filename": "directx-headers-62c23d5ec700659453c6fe89d296554b2a5e7edc.zip",
-      "strip_leading_dirs": "DirectX-Headers-62c23d5ec700659453c6fe89d296554b2a5e7edc",
+      "version": "07b94cba474be6cdfd934febdbd0b21ca0524187",
+      "url": "https://github.com/microsoft/DirectX-Headers/archive/07b94cba474be6cdfd934febdbd0b21ca0524187.zip",
+      "download_filename": "directx-headers-07b94cba474be6cdfd934febdbd0b21ca0524187.zip",
+      "sha512": "16aaa731391c5acd7d035f98d576c208afecf7c0b236a368214ede93e28a67316e435cd130522401fb174b1e18538cd422bc0f360abe820f5d1d72f00592af8d",
+      "strip_leading_dirs": "DirectX-Headers-07b94cba474be6cdfd934febdbd0b21ca0524187",
       "output_path": "third_party/microsoft_dxheaders/src"
     },
     "webauthn": {
-      "version": "c3ed95fd7603441a0253c55c14e79239cb556a9f",
-      "url": "https://github.com/microsoft/webauthn/archive/c3ed95fd7603441a0253c55c14e79239cb556a9f.zip",
-      "download_filename": "webauthn-c3ed95fd7603441a0253c55c14e79239cb556a9f.zip",
-      "strip_leading_dirs": "webauthn-c3ed95fd7603441a0253c55c14e79239cb556a9f",
+      "version": "ef82c157125a0490e05f6ea82a7adb1b8e1bad08",
+      "url": "https://github.com/microsoft/webauthn/archive/ef82c157125a0490e05f6ea82a7adb1b8e1bad08.zip",
+      "download_filename": "webauthn-ef82c157125a0490e05f6ea82a7adb1b8e1bad08.zip",
+      "sha512": "0a5af08ede6756643392b5a26730f4aed3a61caf535ba5a0a561a96c1091a15c403a168dd4ef98e92d3244d53e81d685ea692468010b646b06232a4a81bf25df",
+      "strip_leading_dirs": "webauthn-ef82c157125a0490e05f6ea82a7adb1b8e1bad08",
       "output_path": "third_party/microsoft_webauthn/src"
     },
-    "rust-x64": {
-      "version": "2026-04-10",
-      "url": "https://static.rust-lang.org/dist/2026-04-10/rust-nightly-x86_64-pc-windows-msvc.tar.gz",
-      "download_filename": "rust-nightly-2026-04-10-x86_64-pc-windows-msvc.tar.gz",
-      "sha512": "17c2a071844c6a2a9a19e977ab3fefb211dacb50d58a86da0422f66bf6d2df355b59d9db6fe1f471134aec9f32feb5c4bfaf37aa2c608c1e67ca428ad1edf943",
-      "strip_leading_dirs": "rust-nightly-x86_64-pc-windows-msvc",
-      "output_path": "third_party/rust-toolchain-x64"
+    "microsoft-multimedia-redirection": {
+      "version": "8b1d8893d126547309f1bab8d8232418aa7c7109",
+      "url": "https://github.com/microsoft/multimedia-redirection/archive/8b1d8893d126547309f1bab8d8232418aa7c7109.zip",
+      "download_filename": "multimedia-redirection-8b1d8893d126547309f1bab8d8232418aa7c7109.zip",
+      "sha512": "b1a235606245c2226d2a900ed1da1dbec4b6fbbadeaec018f0abd6bcd4740c32f964538064b2f48f4d20b384fa2788462c2ba0cf9d9e40b9fdfe7ff376d97344",
+      "strip_leading_dirs": "multimedia-redirection-8b1d8893d126547309f1bab8d8232418aa7c7109",
+      "output_path": "third_party/microsoft_multimedia_redirection/src"
     },
-    "rust-x86": {
-      "version": "2026-04-10",
-      "url": "https://static.rust-lang.org/dist/2026-04-10/rust-nightly-i686-pc-windows-msvc.tar.gz",
-      "download_filename": "rust-nightly-2026-04-10-i686-pc-windows-msvc.tar.gz",
-      "sha512": "25b4be358d2989dc4a32eb51acf3e81fc13543f5a50725a2e2f027d175b72dcc6df6540705ca84e09563d009276772c82011013c990e4b1c1837b5079ba2f65e",
-      "strip_leading_dirs": "rust-nightly-i686-pc-windows-msvc",
-      "output_path": "third_party/rust-toolchain-x86"
-    },
-    "rust-arm": {
-      "version": "2026-04-10",
-      "url": "https://static.rust-lang.org/dist/2026-04-10/rust-nightly-aarch64-pc-windows-msvc.tar.gz",
-      "download_filename": "rust-nightly-2026-04-10-aarch64-pc-windows-msvc.tar.gz",
-      "sha512": "0d40fac94d1f168ea9bf997bf4b4a7068226bedcff82945d798191b05c3720885725e782f94fbab2341616f8fb078c7dde8f942b33bc2106ac76d43cc6d3288e",
-      "strip_leading_dirs": "rust-nightly-aarch64-pc-windows-msvc",
-      "output_path": "third_party/rust-toolchain-arm"
+    "rust-toolchain": {
+      "version": "96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914",
+      "url": "https://commondatastorage.googleapis.com/chromium-browser-clang/Win/rust-toolchain-96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914.tar.xz",
+      "download_filename": "rust-toolchain-96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914.tar.xz",
+      "sha256": "ad5574b5f02e04638797fc1a4f1da90309c6a0f5311fb65eab338123edfc2f95",
+      "sha512": "32d94659a3727b83996d36a2bf64314c7ecbba66226617b518c26b45326770341dd8ea03c7fec42f75716179f47fdb2fdf375feb55370b49445da4bb97057bf2",
+      "output_path": "third_party/rust-toolchain"
     },
     "rust-windows-rs": {
       "version": "0.52.0",
