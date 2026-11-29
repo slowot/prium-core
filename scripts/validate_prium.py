@@ -83,6 +83,7 @@ def validate_lock() -> None:
         'rust-toolchain',
         'rust-windows-rs',
         'nodejs',
+        'cpython3',
         'typescript-win64',
         'devtools-node-modules',
         'esbuild',

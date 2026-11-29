@@ -53,6 +53,45 @@ runs:
         $sccacheDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
         & (Join-Path $sccacheDir 'sccache.exe') --version
 
+    - name: Install Windows 11 SDK 10.0.28000 (C++ + Debuggers)
+      shell: pwsh
+      run: |
+        $sdkHeader = 'C:\Program Files (x86)\Windows Kits\10\Include\10.0.28000.0\um\dcomp.h'
+        $sdkDebugger = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\dbghelp.dll'
+        if (-not (Test-Path $sdkHeader)) {
+          $sdkSetup = Join-Path $env:RUNNER_TEMP 'winsdksetup-28000.exe'
+          $url = 'https://download.microsoft.com/download/e6cfffdc-0d3e-4c6c-96d7-d491da459a07/KIT_BUNDLE_WINDOWSSDK_MEDIACREATION/winsdksetup.exe'
+          $expectedSha = 'E8E264ACA8BC34ABDF592352BF09F986A85CDB96DB0EFBA405CA9E149181FE61'
+          Write-Host 'Downloading Windows 11 SDK 10.0.28000.2957 bootstrapper...'
+          Invoke-WebRequest -Uri $url -OutFile $sdkSetup -UseBasicParsing
+          $actualSha = (Get-FileHash -Path $sdkSetup -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($actualSha -ne $expectedSha) {
+            throw "winsdksetup.exe SHA256 mismatch: expected $expectedSha got $actualSha"
+          }
+          $sdkLog = Join-Path $env:RUNNER_TEMP 'winsdk-28000.log'
+          $proc = Start-Process -FilePath $sdkSetup -ArgumentList '/features', 'OptionId.DesktopCPPx64', 'OptionId.WindowsDesktopDebuggers', '/quiet', '/norestart', '/ceip', 'off', '/log', $sdkLog -Wait -PassThru
+          Remove-Item -Path $sdkSetup -Force -ErrorAction SilentlyContinue
+          if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+            if (Test-Path $sdkLog) { Get-Content -Path $sdkLog -Tail 80 }
+            throw "Windows SDK 10.0.28000 install failed with exit code $($proc.ExitCode)"
+          }
+          Remove-Item -Path $sdkLog -Force -ErrorAction SilentlyContinue
+        }
+        foreach ($required in @(
+          $sdkHeader,
+          'C:\Program Files (x86)\Windows Kits\10\Include\10.0.28000.0\ucrt\stdio.h',
+          'C:\Program Files (x86)\Windows Kits\10\Include\10.0.28000.0\winrt\windows.foundation.h',
+          'C:\Program Files (x86)\Windows Kits\10\Lib\10.0.28000.0\um\x64\kernel32.lib',
+          'C:\Program Files (x86)\Windows Kits\10\Lib\10.0.28000.0\um\x86\kernel32.lib',
+          'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\rc.exe',
+          $sdkDebugger
+        )) {
+          if (-not (Test-Path $required)) {
+            throw "Required Windows 11 SDK file missing after install: $required"
+          }
+        }
+        Write-Host 'Verified Windows 11 SDK 10.0.28000.0 headers, libs, rc.exe, and dbghelp.dll.'
+
     - name: Copy Workspace to C:\prium-core
       shell: pwsh
       run: |

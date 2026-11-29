@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Prium-Core Chromium 150 Win64 with dual-track GN flags, sccache, and pre-compile gates."""
+"""Build Prium-Core Chromium 159 Win64 with dual-track GN flags, sccache, and pre-compile gates."""
 
 from __future__ import annotations
 

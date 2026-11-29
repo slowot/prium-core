@@ -84,6 +84,14 @@
       "strip_leading_dirs": "node-v24.12.0-win-x64",
       "output_path": "third_party/node/win"
     },
+    "cpython3": {
+      "version": "3@3.11.9.chromium.38",
+      "url": "https://chrome-infra-packages.appspot.com/dl/infra/3pp/tools/cpython3/windows-amd64/+/version:3@3.11.9.chromium.38",
+      "download_filename": "cpython3-windows-amd64-3.11.9.chromium.38.zip",
+      "sha256": "8c83d1aa0e044fe2023bf5e43aec12696f266f07d88962790836fc42eeeadb89",
+      "sha512": "e3a887e6d3dd59ee860864bb8879102c82f58ddf004cbd26eec40564ca234183c6d053c2abfd3af66d21ff25b4853f5bc4d0f07b69ed466d19cf0acf8508613d",
+      "output_path": "third_party/cpython3/host"
+    },
     "typescript-win64": {
       "version": "2@7.0.2",
       "url": "https://chrome-infra-packages.appspot.com/dl/chromium/third_party/typescript/windows-amd64/+/version:2@7.0.2",
