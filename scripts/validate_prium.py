@@ -96,6 +96,9 @@ def validate_lock() -> None:
         'directx-headers',
         'webauthn',
         'microsoft-multimedia-redirection',
+        'llvm-libclang',
+        'wtl',
+        'webview2',
     ):
         assert key in toolchains, f'Missing toolchain {key}'
         assert len(toolchains[key]['sha512']) == 128

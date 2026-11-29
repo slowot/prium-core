@@ -148,6 +148,30 @@
       "sha512": "32d94659a3727b83996d36a2bf64314c7ecbba66226617b518c26b45326770341dd8ea03c7fec42f75716179f47fdb2fdf375feb55370b49445da4bb97057bf2",
       "output_path": "third_party/rust-toolchain"
     },
+    "llvm-libclang": {
+      "version": "96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914",
+      "url": "https://commondatastorage.googleapis.com/chromium-browser-clang/Win/rust-libclang-96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914.tar.xz",
+      "download_filename": "rust-libclang-96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914.tar.xz",
+      "sha256": "83e53bfa846e7f810ca7d96d0872ad5535163f9259c464d867de2cd97e8a7672",
+      "sha512": "241aaf83e74833640ac5734c1fce004174fbc7e0aba95fa1f18e92cf2562496a0fd26c2f929a1013ffb867fa683cd1bf5843d32f2a7ac52c5ff550384c94a513",
+      "output_path": "third_party/llvm-libclang"
+    },
+    "wtl": {
+      "version": "2@10.1.0",
+      "url": "https://chrome-infra-packages.appspot.com/dl/chromium/third_party/wtl/+/version:2@10.1.0",
+      "download_filename": "wtl-10.1.0.zip",
+      "sha256": "49fd0e78d8bf1ab8e6c1da36164554b70652894719e286364fa1cf402c6909da",
+      "sha512": "6b6f65a00d559c8f0d7c719f9b4af96c4f86b726dc8571a73025c40d1016d7a27288460c8ca1c8dd69ef1b6540749f0f6e3eb72ce1c3a4a5d619de4e3ac1dd4a",
+      "output_path": "third_party/wtl"
+    },
+    "webview2": {
+      "version": "2@1.0.3856.49.r1",
+      "url": "https://chrome-infra-packages.appspot.com/dl/chromium/third_party/webview2/+/version:2@1.0.3856.49.r1",
+      "download_filename": "webview2-1.0.3856.49.r1.zip",
+      "sha256": "c5640cd6c2c3754170c8d83eaf7ab810d7faca1062ee7328bb77d3947de7df21",
+      "sha512": "b877d89f8d6b7bc473f343b792035c5a9d572da78b64849a2c12a48f4bde4064840fa033753a8e0758a6a1917a1d2b6e97010a1304fbbe3452a4d607777eedd6",
+      "output_path": "third_party/webview2"
+    },
     "rust-windows-rs": {
       "version": "0.52.0",
       "url": "https://github.com/microsoft/windows-rs/archive/refs/tags/0.52.0.zip",

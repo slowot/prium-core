@@ -414,10 +414,14 @@ def _verify_synced_toolchains(source_dir: Path) -> None:
     if os.name == 'nt':
         required_bins = (
             'third_party/llvm-build/Release+Asserts/bin/clang-cl.exe',
+            'third_party/llvm-libclang/bin/libclang.dll',
+            'third_party/llvm-libclang/bindings/python/clang/cindex.py',
             'third_party/rust-toolchain/bin/rustc.exe',
             'third_party/rust-toolchain/bin/bindgen.exe',
             'third_party/ninja/ninja.exe',
             'third_party/node/win/node.exe',
+            'third_party/wtl/include/atlapp.h',
+            'third_party/webview2/include/WebView2.h',
         )
         for rel_bin in required_bins:
             bin_path = source_dir / rel_bin

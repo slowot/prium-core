@@ -247,10 +247,10 @@ def _install_resilient_node_wrapper(source_dir: Path) -> None:
     LOG.info('Installed resilient node.py wrapper at %s', node_py)
 
 
-def _collect_patch_surface_specs() -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Derive modified (.cc -> .obj) and paired-header specs directly from patches/series and chromium_src."""
+def _collect_patch_surface_specs() -> tuple[list[str], list[tuple[str, str]]]:
+    """Derive modified (.cc -> relpath) and paired-header specs from patches/series and chromium_src."""
     c_exts = {'.c', '.cc', '.cpp', '.mm'}
-    source_specs: dict[tuple[str, str], None] = {}
+    source_paths: dict[str, None] = {}
     header_specs: dict[tuple[str, str], None] = {}
 
     series_path = ROOT_DIR / 'patches' / 'series'
@@ -271,7 +271,7 @@ def _collect_patch_surface_specs() -> tuple[list[tuple[str, str]], list[tuple[st
                 p = Path(rel)
                 parent_obj = f'obj/{p.parent.as_posix()}/' if p.parent.as_posix() != '.' else 'obj/'
                 if p.suffix in c_exts:
-                    source_specs[(parent_obj, f'{p.stem}.obj')] = None
+                    source_paths[p.as_posix()] = None
                 elif p.suffix in {'.h', '.hpp'} and p.parts[0] not in {'build', 'chrome'} and p.parts[:2] != ('components', 'version_info'):
                     header_specs[(parent_obj, f'{p.stem}.obj')] = None
 
@@ -281,15 +281,97 @@ def _collect_patch_surface_specs() -> tuple[list[tuple[str, str]], list[tuple[st
             if not p.is_file():
                 continue
             rel = p.relative_to(chromium_src)
-            parent_obj = f'obj/{rel.parent.as_posix()}/' if rel.parent.as_posix() != '.' else 'obj/'
             if rel.suffix in c_exts:
-                source_specs[(parent_obj, f'{rel.stem}.obj')] = None
+                source_paths[rel.as_posix()] = None
 
-    return list(source_specs.keys()), list(header_specs.keys())
+    return list(source_paths.keys()), list(header_specs.keys())
+
+
+def _is_primary_non_test_obj(target: str) -> bool:
+    return (
+        target.startswith('obj/')
+        and target.endswith('.obj')
+        and '_for_' not in target
+        and 'unittest' not in target
+        and 'browsertest' not in target
+        and '_perftest' not in target
+    )
+
+
+def _index_ninja_obj_sources(obj_root: Path, wanted_sources: set[str]) -> dict[str, list[str]]:
+    """Map source paths (relative to source_dir) to generated primary .obj Ninja targets."""
+    mapping: dict[str, list[str]] = {src: [] for src in wanted_sources}
+    if not obj_root.exists() or not wanted_sources:
+        return mapping
+    for ninja_file in obj_root.rglob('*.ninja'):
+        for line in ninja_file.read_text(encoding='utf-8', errors='replace').splitlines():
+            if not line.startswith('build ') or '.obj:' not in line:
+                continue
+            lhs, rhs = line[6:].split(':', 1)
+            lhs = lhs.strip().replace('\\', '/')
+            if not _is_primary_non_test_obj(lhs):
+                continue
+            tokens = rhs.split()
+            if len(tokens) < 2:
+                continue
+            src_tok = tokens[1].replace('\\', '/')
+            if src_tok.startswith('../../'):
+                src_rel = src_tok[6:]
+                if src_rel in wanted_sources:
+                    mapping[src_rel].append(lhs)
+    return mapping
+
+
+def _verify_build_graph_inputs(source_dir: Path, out_dir_rel: str) -> None:
+    """Verify every leaf build input required by chrome exists on disk before compiling."""
+    ninja_exe = source_dir / 'third_party' / 'ninja' / 'ninja.exe'
+    out_dir_path = source_dir / out_dir_rel
+    targets_res = subprocess.run(
+        [str(ninja_exe), '-C', out_dir_rel, '-t', 'targets', 'all'],
+        cwd=source_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+    generated_targets = {
+        line.rsplit(':', 1)[0].strip().replace('\\', '/').lstrip('./')
+        for line in targets_res.stdout.splitlines()
+        if line.strip()
+    }
+    inputs_res = subprocess.run(
+        [str(ninja_exe), '-C', out_dir_rel, '-t', 'inputs', 'chrome'],
+        cwd=source_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=True,
+    )
+    missing: list[str] = []
+    checked = 0
+    for raw_line in inputs_res.stdout.splitlines():
+        inp = raw_line.strip().replace('\\', '/')
+        if not inp:
+            continue
+        norm = inp.lstrip('./')
+        if norm in generated_targets:
+            continue
+        checked += 1
+        cand = Path(inp) if Path(inp).is_absolute() else (out_dir_path / inp)
+        if not cand.exists():
+            missing.append(inp)
+    if missing:
+        for sample in missing[:50]:
+            LOG.error('Missing leaf build input: %s', sample)
+        raise RuntimeError(
+            f'Pre-compile build-graph input check failed: {len(missing)} missing leaf input(s) '
+            f'(first={missing[0]})'
+        )
+    LOG.info('Verified %d leaf build inputs for target chrome (0 missing).', checked)
 
 
 def _discover_gate_targets(source_dir: Path, out_dir_rel: str) -> tuple[list[str], list[str]]:
-    source_specs, header_specs = _collect_patch_surface_specs()
+    source_paths, header_specs = _collect_patch_surface_specs()
     ninja_exe = source_dir / 'third_party' / 'ninja' / 'ninja.exe'
     res = subprocess.run(
         [str(ninja_exe), '-C', out_dir_rel, '-t', 'targets', 'all'],
@@ -302,24 +384,37 @@ def _discover_gate_targets(source_dir: Path, out_dir_rel: str) -> tuple[list[str
     if res.returncode != 0:
         return [], []
 
+    all_objs = {
+        line.rsplit(':', 1)[0].strip().replace('\\', '/')
+        for line in res.stdout.splitlines()
+        if _is_primary_non_test_obj(line.rsplit(':', 1)[0].strip().replace('\\', '/'))
+    }
+    src_to_objs = _index_ninja_obj_sources((source_dir / out_dir_rel / 'obj'), set(source_paths))
+
     base_targets: list[str] = []
     patched_targets: list[str] = []
-    for line in res.stdout.splitlines():
-        target = line.split(':', 1)[0].strip()
-        if not target.endswith('.obj'):
+    unmatched_sources: list[str] = []
+    for src in source_paths:
+        matched_objs = [t for t in src_to_objs.get(src, []) if t in all_objs]
+        if not matched_objs:
+            unmatched_sources.append(src)
             continue
-        if '_for_' in target or 'unittest' in target or 'browsertest' in target or '_perftest' in target:
-            continue
+        for target in matched_objs:
+            if target.startswith('obj/base/'):
+                base_targets.append(target)
+            else:
+                patched_targets.append(target)
+
+    for target in all_objs:
         filename = target.rsplit('/', 1)[-1]
-        matched = any(target.startswith(prefix) and filename == obj_name for prefix, obj_name in source_specs)
-        if not matched:
-            matched = any(target.startswith(prefix) and filename == obj_name for prefix, obj_name in header_specs)
-        if not matched:
-            continue
-        if target.startswith('obj/base/'):
-            base_targets.append(target)
-        else:
-            patched_targets.append(target)
+        if any(target.startswith(prefix) and filename == obj_name for prefix, obj_name in header_specs):
+            if target.startswith('obj/base/'):
+                base_targets.append(target)
+            else:
+                patched_targets.append(target)
+
+    if unmatched_sources:
+        LOG.info('Patched sources without primary win64 target in ninja graph: %s', ', '.join(unmatched_sources))
 
     return sorted(set(base_targets)), sorted(set(patched_targets))
 
@@ -395,6 +490,13 @@ def main() -> int:
             ],
             cwd=source_dir,
         )
+
+    buildtools_gn = source_dir / 'buildtools' / 'win' / 'gn.exe'
+    if gn_exe.exists() and not buildtools_gn.exists():
+        buildtools_gn.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(gn_exe, buildtools_gn)
+
+    _verify_build_graph_inputs(source_dir, args.out_dir)
 
     bindgen_exe = source_dir / 'third_party' / 'rust-toolchain' / 'bin' / 'bindgen.exe'
     if not bindgen_exe.exists():

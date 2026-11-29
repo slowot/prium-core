@@ -84,13 +84,15 @@ runs:
           'C:\Program Files (x86)\Windows Kits\10\Lib\10.0.28000.0\um\x64\kernel32.lib',
           'C:\Program Files (x86)\Windows Kits\10\Lib\10.0.28000.0\um\x86\kernel32.lib',
           'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\rc.exe',
+          'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\mt.exe',
+          'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64\midl.exe',
           $sdkDebugger
         )) {
           if (-not (Test-Path $required)) {
             throw "Required Windows 11 SDK file missing after install: $required"
           }
         }
-        Write-Host 'Verified Windows 11 SDK 10.0.28000.0 headers, libs, rc.exe, and dbghelp.dll.'
+        Write-Host 'Verified Windows 11 SDK 10.0.28000.0 headers, libs, rc.exe/mt.exe/midl.exe, and dbghelp.dll.'
 
     - name: Copy Workspace to C:\prium-core
       shell: pwsh
