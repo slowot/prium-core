@@ -1,0 +1,7 @@
+build/
+dist/
+.cache/
+*.pyc
+__pycache__/
+.pytest_cache/
+node_modules/
