@@ -110,7 +110,7 @@ index 270c78b..02950e2 100644
    return host_timezone_id_;
  }
 diff --git a/third_party/blink/renderer/platform/language.cc b/third_party/blink/renderer/platform/language.cc
-index 238920d..6b1e44c 100644
+index 238920d..6444bae 100644
 --- a/third_party/blink/renderer/platform/language.cc
 +++ b/third_party/blink/renderer/platform/language.cc
 @@ -25,6 +25,9 @@
@@ -133,7 +133,7 @@ index 238920d..6b1e44c 100644
 +        String locale_str =
 +            (prium_cfg.is_loaded() && !prium_cfg.locale().empty())
 +                ? String::FromUtf8(std::string_view(prium_cfg.locale()))
-+                : Platform::Current()->DefaultLocale();
++                : String(Platform::Current()->DefaultLocale());
 +        String canonicalized = CanonicalizeLanguageIdentifier(locale_str);
          if (!canonicalized.empty()) {
            StringImpl* impl =

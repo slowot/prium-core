@@ -7,7 +7,7 @@ via base::CheckedNumeric + base::span and spoofs UNMASKED_VENDOR/RENDERER
 without mutating readPixels vs toDataURL pixels.
 
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 44aa417..5c23bac 100644
+index 44aa417..3490f62 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -27,10 +27,14 @@
@@ -51,7 +51,7 @@ index 44aa417..5c23bac 100644
          return WebGLAny(script_state,
                          String(ContextGL()->GetString(GL_VENDOR)));
        }
-@@ -5509,12 +5525,55 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+@@ -5509,12 +5525,58 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
    if (isContextLost() || !GetDrawingBuffer())
      return;
  
@@ -79,21 +79,24 @@ index 44aa417..5c23bac 100644
 +      base::CheckedNumeric<size_t> row_bytes = static_cast<size_t>(width);
 +      row_bytes *= bpp;
 +      base::CheckedNumeric<size_t> padded = row_bytes + (align - 1u);
-+      base::CheckedNumeric<size_t> stride =
-+          padded.IsValid() ? (padded.ValueOrDie() / align) * align : 0u;
++      const size_t stride = padded.IsValid()
++          ? (static_cast<size_t>(padded.ValueOrDie()) / align) * align
++          : 0u;
 +      base::CheckedNumeric<size_t> total_bytes =
 +          static_cast<size_t>(height - 1);
 +      total_bytes *= stride;
 +      total_bytes += row_bytes;
 +      if (!safe_cap.IsValid() || !row_bytes.IsValid() || !padded.IsValid() ||
 +          !total_bytes.IsValid() ||
-+          total_bytes.ValueOrDie() > safe_cap.ValueOrDie()) {
++          static_cast<size_t>(total_bytes.ValueOrDie()) >
++              static_cast<size_t>(safe_cap.ValueOrDie())) {
 +        SynthesizeGLError(GL_INVALID_OPERATION, "readPixels",
 +                          "ArrayBufferView not big enough for request");
 +        return;
 +      }
 +      base::span<uint8_t> dst_span =
-+          UNSAFE_TODO(base::span<uint8_t>(data, safe_cap.ValueOrDie()));
++          UNSAFE_TODO(base::span<uint8_t>(
++              data, static_cast<size_t>(safe_cap.ValueOrDie())));
 +      read_dst = dst_span.data();
 +    }
 +  }
