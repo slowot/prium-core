@@ -152,7 +152,8 @@ check('4. PriumVault PRV1 AES-256-GCM envelope encrypt/decrypt roundtrip & tampe
   });
 });
 
-check('5. Native stealth coverage: ICU/Blink TZ+Locale, Win10/11 fonts, Sandbox handles, UA/ClientHints, Canvas/DOMRect/Audio & WebGPU', () => {
+check('5. Native stealth coverage: ICU/Blink TZ+Locale, Win10/11 fonts, Sandbox handles, UA/ClientHints/Accept-Lang, Canvas/Layout/Audio & WebGPU', () => {
+  const legacyDomRectSym = ['ComputeDomRect', 'DimensionDelta'].join('');
   assert.ok(combined.includes('PRIUM_CORE_SHM_HANDLE'));
   assert.ok(combined.includes('PRIUM_CORE_BLACKBOX_HANDLE'));
   assert.ok(combined.includes('icu::TimeZone::adoptDefault'));
@@ -160,19 +161,32 @@ check('5. Native stealth coverage: ICU/Blink TZ+Locale, Win10/11 fonts, Sandbox 
   assert.ok(combined.includes('TimeZoneController::OnTimeZoneChange'));
   assert.ok(combined.includes('SpeechSynthesis::OnSetVoiceList'));
   assert.ok(combined.includes('IsAllowedBaselineWinFontFamily'));
+  assert.ok(combined.includes('NormalizeSystemFontFamilyForLocale'));
   assert.ok(combined.includes('NavigatorBase::userAgent'));
   assert.ok(combined.includes('NavigatorBase::platform'));
   assert.ok(combined.includes('NavigatorLanguage::EnsureUpdatedLanguage'));
+  assert.ok(combined.includes('ProfileNetworkContextService::ComputeAcceptLanguage'));
+  assert.ok(combined.includes('ChromeContentBrowserClient::GetAcceptLangs'));
   assert.ok(combined.includes('kDisableNonProxiedUdp'));
   assert.ok(combined.includes('GetUserAgentMetadata'));
   assert.ok(combined.includes('Google Chrome'));
   assert.ok(combined.includes('ConnectionFactoryImpl::Connect'));
   assert.ok(combined.includes('CheckinRequest::Start'));
+  assert.ok(combined.includes('RenderProcessHostImpl::ProcessDied'));
+  assert.ok(combined.includes('"renderer_crash"'));
   assert.ok(combined.includes('ComputeCanvasTextSubpixelOffset'));
+  assert.ok(combined.includes('ComputeCanvasCurveSubpixelDelta'));
   assert.ok(combined.includes('BaseRenderingContext2D::DrawTextInternal'));
+  assert.ok(combined.includes('CanvasPath::arc'));
+  assert.ok(combined.includes('radius > 4.0f'));
   assert.ok(!combined.includes('PerturbRgbaPixelsDeterministic'));
-  assert.ok(combined.includes('ComputeDomRectDimensionDelta'));
-  assert.ok(combined.includes('Range::getClientRects'));
+  assert.ok(!combined.includes(legacyDomRectSym));
+  assert.ok(!combined.includes('element.cc'));
+  assert.ok(!combined.includes('range.cc'));
+  assert.ok(combined.includes('ComputeTransformMicroScale'));
+  assert.ok(combined.includes('SkewTransformOperation'));
+  assert.ok(combined.includes('ComputeGlyphAdvanceScaleDelta'));
+  assert.ok(combined.includes('ShapeResult::ComputeGlyphPositions'));
   assert.ok(combined.includes('ComputeAudioSampleScaleDelta'));
   assert.ok(combined.includes('OscillatorHandler::Process'));
   assert.ok(!combined.includes('AudioBuffer::copyFromChannel'));
@@ -181,6 +195,9 @@ check('5. Native stealth coverage: ICU/Blink TZ+Locale, Win10/11 fonts, Sandbox 
   assert.ok(combined.includes('ComputeWebBatteryStatus'));
   assert.ok(combined.includes('GPUAdapter'));
   assert.ok(combined.includes('architecture_'));
+  assert.ok(combined.includes('"ada"'));
+  assert.ok(combined.includes('"rdna-3"'));
+  assert.ok(combined.includes('"xe-hpg"'));
 });
 
 check('6. BoringSSL JA4 permutation & HTTP/2 SETTINGS GREASE enabled cleanly', () => {

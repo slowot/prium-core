@@ -182,7 +182,7 @@ index 6c5b40a..f930a6a 100644
          MakeGarbageCollected<SpeechSynthesisVoice>(std::move(mojom_voice)));
    }
 diff --git a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
-index c1a11e4..62e64c8 100644
+index c1a11e4..bc4609a 100644
 --- a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
 +++ b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
 @@ -35,8 +35,12 @@
@@ -198,7 +198,54 @@ index c1a11e4..62e64c8 100644
  #include "base/debug/alias.h"
  #include "base/feature_list.h"
  #include "base/metrics/histogram_functions.h"
-@@ -299,6 +303,116 @@ static inline bool DeprecatedEqualIgnoringCase(const AtomicString& a,
+@@ -131,24 +135,43 @@ const AtomicString& FontCache::SystemFontFamily() {
+   return MenuFontFamily();
+ }
+ 
++static AtomicString NormalizeSystemFontFamilyForLocale(
++    const AtomicString& family_name) {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (!prium_cfg.is_loaded() || prium_cfg.locale().empty()) {
++    return family_name;
++  }
++  const std::string_view loc(prium_cfg.locale());
++  const size_t sep = loc.find_first_of("-_");
++  const std::string primary = base::ToLowerASCII(
++      sep == std::string_view::npos ? loc : loc.substr(0, sep));
++  if (primary == "zh" || primary == "ja" || primary == "ko") {
++    return family_name;
++  }
++  return AtomicString("Segoe UI");
++}
++
+ // static
+ void FontCache::SetMenuFontMetrics(const AtomicString& family_name,
+                                    int32_t font_height) {
+-  menu_font_family_name_ = new AtomicString(family_name);
++  menu_font_family_name_ =
++      new AtomicString(NormalizeSystemFontFamilyForLocale(family_name));
+   menu_font_height_ = EnsureMinimumFontHeightIfNeeded(font_height);
+ }
+ 
+ // static
+ void FontCache::SetSmallCaptionFontMetrics(const AtomicString& family_name,
+                                            int32_t font_height) {
+-  small_caption_font_family_name_ = new AtomicString(family_name);
++  small_caption_font_family_name_ =
++      new AtomicString(NormalizeSystemFontFamilyForLocale(family_name));
+   small_caption_font_height_ = EnsureMinimumFontHeightIfNeeded(font_height);
+ }
+ 
+ // static
+ void FontCache::SetStatusFontMetrics(const AtomicString& family_name,
+                                      int32_t font_height) {
+-  status_font_family_name_ = new AtomicString(family_name);
++  status_font_family_name_ =
++      new AtomicString(NormalizeSystemFontFamilyForLocale(family_name));
+   status_font_height_ = EnsureMinimumFontHeightIfNeeded(font_height);
+ }
+ 
+@@ -299,6 +322,116 @@ static inline bool DeprecatedEqualIgnoringCase(const AtomicString& a,
    return DeprecatedEqualIgnoringCase(a, ToAtomicString(b));
  }
  
@@ -315,7 +362,7 @@ index c1a11e4..62e64c8 100644
  static bool TypefacesMatchesFamily(const SkTypeface* tf,
                                     const AtomicString& family) {
    SkTypeface::LocalizedStrings* actual_families =
-@@ -415,6 +529,15 @@ const FontPlatformData* FontCache::CreateFontPlatformData(
+@@ -415,6 +548,15 @@ const FontPlatformData* FontCache::CreateFontPlatformData(
  
    std::string name;
  

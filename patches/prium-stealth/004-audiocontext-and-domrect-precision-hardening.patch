@@ -1,19 +1,66 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 004/012] Unified Element+Range DOMRect & OscillatorHandler WebAudio DSP scaling
+Subject: [PATCH 004/012] Layout-level transform/glyph precision & AudioContext DSP scaling
 
-Applies deterministic post-zoom ComputeDomRectDimensionDelta across both Element
-and Range rect APIs (preserving (0, 0) exact and elems === range), and moves
-WebAudio seed scaling into OscillatorHandler::Process DSP synthesis so
-getChannelData() === copyFromChannel() and synthetic AudioBuffers remain untouched.
+Removes Element/Range post-hoc DOMRect mutation (preserving exact geometric
+rotations such as 45deg square bounding boxes) and applies deterministic
+micro-scales inside CSS TransformBuilder skew/perspective and non-monospace
+HarfBuzz ShapeResult::ComputeGlyphPositions alongside OscillatorHandler DSP.
 
-diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/renderer/core/dom/element.cc
-index 1a2dc9d..73ab506 100644
---- a/third_party/blink/renderer/core/dom/element.cc
-+++ b/third_party/blink/renderer/core/dom/element.cc
-@@ -28,11 +28,14 @@
+diff --git a/third_party/blink/renderer/core/css/resolver/transform_builder.cc b/third_party/blink/renderer/core/css/resolver/transform_builder.cc
+index b1b6529..3137a72 100644
+--- a/third_party/blink/renderer/core/css/resolver/transform_builder.cc
++++ b/third_party/blink/renderer/core/css/resolver/transform_builder.cc
+@@ -30,6 +30,11 @@
+ 
+ #include "third_party/blink/renderer/core/css/resolver/transform_builder.h"
+ 
++#include <cmath>
++
++#include "base/prium_core/prium_shm_config.h"
++#include "base/prium_core/prium_stealth_math.h"
++
+ #include "third_party/blink/renderer/core/css/css_function_value.h"
+ #include "third_party/blink/renderer/core/css/css_math_expression_node.h"
+ #include "third_party/blink/renderer/core/css/css_math_function_value.h"
+@@ -272,6 +277,17 @@ TransformOperation* CreateTransformOperation(
+           }
+         }
+       }
++      const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++      if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
++        const double scale =
++            1.0 + prium_core::ComputeTransformMicroScale(prium_cfg.seed(), 1u);
++        if (std::isfinite(angle_x) && angle_x != 0.0) {
++          angle_x *= scale;
++        }
++        if (std::isfinite(angle_y) && angle_y != 0.0) {
++          angle_y *= scale;
++        }
++      }
+       return MakeGarbageCollected<SkewTransformOperation>(angle_x, angle_y,
+                                                           transform_type);
+     }
+@@ -341,6 +357,12 @@ TransformOperation* CreateTransformOperation(
+                   CSSValueID::kNone);
+         // leave p as nullopt to represent 'none'
+       }
++      const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++      if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE) &&
++          p.has_value() && std::isfinite(*p) && *p > 1.0) {
++        *p *=
++            1.0 + prium_core::ComputeTransformMicroScale(prium_cfg.seed(), 2u);
++      }
+       return MakeGarbageCollected<PerspectiveTransformOperation>(p);
+     }
+     default:
+diff --git a/third_party/blink/renderer/platform/fonts/shaping/shape_result.cc b/third_party/blink/renderer/platform/fonts/shaping/shape_result.cc
+index 5abb135..0365f6d 100644
+--- a/third_party/blink/renderer/platform/fonts/shaping/shape_result.cc
++++ b/third_party/blink/renderer/platform/fonts/shaping/shape_result.cc
+@@ -34,11 +34,14 @@
+ #include <hb.h>
  
  #include <algorithm>
- #include <bitset>
 +#include <cmath>
  #include <limits>
  #include <memory>
@@ -22,100 +69,43 @@ index 1a2dc9d..73ab506 100644
  
 +#include "base/prium_core/prium_shm_config.h"
 +#include "base/prium_core/prium_stealth_math.h"
- #include "base/feature_list.h"
- #include "cc/input/snap_selection_strategy.h"
- #include "components/viz/common/surfaces/tracked_element_rects.h"
-@@ -3485,9 +3488,16 @@ DOMRectList* Element::getClientRects() {
-   }
-   LayoutObject* element_layout_object = GetLayoutObject();
-   DCHECK(element_layout_object);
+ #include "base/memory/ptr_util.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/types/to_address.h"
+@@ -1729,17 +1732,32 @@ void ShapeResult::ComputeGlyphPositions(ShapeResultRun* run,
+   InlineLayoutUnit total_advance;
+   bool has_vertical_offsets = !kIsHorizontalRun;
+   auto& glyph_data = run->glyph_data_.MutableGlyphs();
 +  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-   for (auto& rect : rects) {
-     GetDocument().AdjustRectForScrollAndAbsoluteZoom(rect,
-                                                      *element_layout_object);
-+    if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
-+      const auto [dw, dh] = prium_core::ComputeDomRectDimensionDelta(
-+          rect.width(), rect.height(), prium_cfg.seed());
-+      rect.set_width(rect.width() + dw);
-+      rect.set_height(rect.height() + dh);
++  const SimpleFontData* font_data = run->font_data_.Get();
++  const bool is_fixed = font_data && font_data->IsFixedPitch();
++  const bool apply_prium_glyph_scale =
++      prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE) &&
++      !is_fixed && num_glyphs > 0u;
++  const double prium_glyph_scale =
++      apply_prium_glyph_scale
++          ? (1.0 + prium_core::ComputeGlyphAdvanceScaleDelta(prium_cfg.seed()))
++          : 1.0;
+ 
+   // HarfBuzz returns result in visual order, no need to flip for RTL.
+   for (wtf_size_t i = 0; i < num_glyphs; ++i) {
+     const hb_glyph_info_t glyph = glyph_infos[i];
+     const hb_glyph_position_t& pos = glyph_positions[i];
++    hb_position_t x_adv = pos.x_advance;
++    if (apply_prium_glyph_scale && x_adv > 0) {
++      x_adv = base::saturated_cast<hb_position_t>(
++          std::llround(static_cast<double>(x_adv) * prium_glyph_scale));
 +    }
-   }
-   return MakeGarbageCollected<DOMRectList>(rects);
- }
-@@ -3572,6 +3582,13 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
-   DCHECK(element_layout_object);
-   GetDocument().AdjustRectForScrollAndAbsoluteZoom(result,
-                                                    *element_layout_object);
-+  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
-+    const auto [dw, dh] = prium_core::ComputeDomRectDimensionDelta(
-+        result.width(), result.height(), prium_cfg.seed());
-+    result.set_width(result.width() + dw);
-+    result.set_height(result.height() + dh);
-+  }
-   return result;
- }
  
-diff --git a/third_party/blink/renderer/core/dom/range.cc b/third_party/blink/renderer/core/dom/range.cc
-index 4b6baab..5747703 100644
---- a/third_party/blink/renderer/core/dom/range.cc
-+++ b/third_party/blink/renderer/core/dom/range.cc
-@@ -25,6 +25,8 @@
+     // One out of x_advance and y_advance is zero, depending on
+     // whether the buffer direction is horizontal or vertical.
+     // Convert to float and negate to avoid integer-overflow for ULONG_MAX.
+     const TextRunLayoutUnit advance =
+-        kIsHorizontalRun ? HarfBuzzPositionToTextLayoutUnit(pos.x_advance)
++        kIsHorizontalRun ? HarfBuzzPositionToTextLayoutUnit(x_adv)
+                          : -HarfBuzzPositionToTextLayoutUnit(pos.y_advance);
  
- #include "third_party/blink/renderer/core/dom/range.h"
- 
-+#include "base/prium_core/prium_shm_config.h"
-+#include "base/prium_core/prium_stealth_math.h"
- #include "base/check.h"
- #include "third_party/blink/renderer/core/display_lock/display_lock_document_state.h"
- #include "third_party/blink/renderer/core/display_lock/display_lock_utilities.h"
-@@ -73,6 +75,7 @@
- #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
- #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
- #include "ui/gfx/geometry/quad_f.h"
-+#include "ui/gfx/geometry/rect_f.h"
- 
- namespace blink {
- 
-@@ -1668,14 +1671,36 @@ DOMRectList* Range::getClientRects() const {
-   Vector<gfx::QuadF> quads;
-   GetBorderAndTextQuads(quads);
- 
--  return MakeGarbageCollected<DOMRectList>(quads);
-+  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+  if (!prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
-+    return MakeGarbageCollected<DOMRectList>(quads);
-+  }
-+  Vector<gfx::RectF> rects;
-+  rects.ReserveInitialCapacity(quads.size());
-+  for (const gfx::QuadF& quad : quads) {
-+    gfx::RectF box = quad.BoundingBox();
-+    const auto [dw, dh] = prium_core::ComputeDomRectDimensionDelta(
-+        box.width(), box.height(), prium_cfg.seed());
-+    box.set_width(box.width() + dw);
-+    box.set_height(box.height() + dh);
-+    rects.push_back(box);
-+  }
-+  return MakeGarbageCollected<DOMRectList>(rects);
- }
- 
- DOMRect* Range::getBoundingClientRect() const {
-   // TODO(crbug.com/1499981): This should be removed once synchronized scrolling
-   // impact is understood.
-   SyncScrollAttemptHeuristic::DidAccessScrollOffset();
--  return DOMRect::FromRectF(BoundingRect());
-+  gfx::RectF rect = BoundingRect();
-+  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
-+    const auto [dw, dh] = prium_core::ComputeDomRectDimensionDelta(
-+        rect.width(), rect.height(), prium_cfg.seed());
-+    rect.set_width(rect.width() + dw);
-+    rect.set_height(rect.height() + dh);
-+  }
-+  return DOMRect::FromRectF(rect);
- }
- 
- // TODO(editing-dev): We should make
+     DCHECK_GE(glyph.cluster, start_cluster);
 diff --git a/third_party/blink/renderer/modules/webaudio/oscillator_handler.cc b/third_party/blink/renderer/modules/webaudio/oscillator_handler.cc
 index 626773b..113d9d8 100644
 --- a/third_party/blink/renderer/modules/webaudio/oscillator_handler.cc

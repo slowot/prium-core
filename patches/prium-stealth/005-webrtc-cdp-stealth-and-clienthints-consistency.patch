@@ -29,6 +29,82 @@ index aafdeeb..131dd0d 100644
    if (id_ != kBrowserwideDevToolsClientId &&
        (GetOwner() == nullptr || !GetOwner()->IsServiceWorker())) {
      // The method Page.addScriptToEvaluateOnNewDocument used below has no effect
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+index 31b1f2b..05653dc 100644
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -23,6 +23,7 @@
+ #include "base/metrics/field_trial.h"
+ #include "base/metrics/field_trial_params.h"
+ #include "base/notreached.h"
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+@@ -710,6 +711,21 @@ void ProfileNetworkContextService::OnThirdPartyCookieBlockingChanged(
+ }
+ 
+ std::string ProfileNetworkContextService::ComputeAcceptLanguage() const {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && !prium_cfg.locale().empty()) {
++    std::string norm = prium_cfg.locale();
++    for (char& ch : norm) {
++      if (ch == '_') {
++        ch = '-';
++      }
++    }
++    const size_t sep = norm.find('-');
++    if (sep != std::string::npos && sep > 0u) {
++      norm.push_back(',');
++      norm.append(norm.substr(0, sep));
++    }
++    return ComputeAcceptLanguageFromPref(norm);
++  }
+   return ComputeAcceptLanguageFromPref(language::GetLanguagesWithMaxCount(
+       profile_->IsOffTheRecord()
+           ? language::GetIncognitoLanguageList(pref_accept_language_.GetValue())
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 66fc912..e62f6a3 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -10,6 +10,7 @@
+ #include <memory>
+ #include <optional>
+ #include <set>
++#include <string>
+ #include <string_view>
+ #include <tuple>
+ #include <utility>
+@@ -43,6 +44,7 @@
+ #include "base/notimplemented.h"
+ #include "base/notreached.h"
+ #include "base/path_service.h"
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/stl_util.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+@@ -3374,6 +3376,21 @@ base::i18n::LanguageTag ChromeContentBrowserClient::GetApplicationLocale() {
+ 
+ std::string ChromeContentBrowserClient::GetAcceptLangs(
+     content::BrowserContext* context) {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && !prium_cfg.locale().empty()) {
++    std::string norm = prium_cfg.locale();
++    for (char& ch : norm) {
++      if (ch == '_') {
++        ch = '-';
++      }
++    }
++    const size_t sep = norm.find('-');
++    if (sep != std::string::npos && sep > 0u) {
++      norm.push_back(',');
++      norm.append(norm.substr(0, sep));
++    }
++    return norm;
++  }
+   Profile* profile = Profile::FromBrowserContext(context);
+   return profile->GetPrefs()->GetString(language::prefs::kAcceptLanguages);
+ }
 diff --git a/chrome/browser/renderer_preferences_util.cc b/chrome/browser/renderer_preferences_util.cc
 index 8a64a3b..fe493b9 100644
 --- a/chrome/browser/renderer_preferences_util.cc

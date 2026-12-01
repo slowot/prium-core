@@ -1,10 +1,10 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 002/012] Draw-time Canvas2D & OffscreenCanvas subpixel text rasterization
+Subject: [PATCH 002/012] Draw-time Canvas2D & OffscreenCanvas subpixel text + curve rasterization
 
 Applies deterministic draw-time micro-subpixel offsets and scale factors in
-BaseRenderingContext2D::DrawTextInternal across Page + OffscreenCanvas Workers,
-removing post-hoc pixel readback XOR so getImageData/toDataURL/putImageData
-remain 100% self-consistent.
+BaseRenderingContext2D::DrawTextInternal and CanvasPath curve/large-arc inputs
+(preserving radius <= 4.0f micro-arcs) across Page + OffscreenCanvas Workers,
+without post-hoc pixel readback XOR.
 
 diff --git a/base/BUILD.gn b/base/BUILD.gn
 index 1076d57..03624b5 100644
@@ -88,3 +88,69 @@ index 95fa446..1845ba0 100644
      // Make sure that `paint_canvas` is still valid and active. Calling `Draw`
      // might reset `paint_canvas`. If that happens, `GetOrCreatePaintCanvas`
      // will create a new `paint_canvas` and return a new address. This new
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/canvas_path.cc b/third_party/blink/renderer/modules/canvas/canvas2d/canvas_path.cc
+index a2686af..31bc10a 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/canvas_path.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/canvas_path.cc
+@@ -44,6 +44,8 @@
+ #include "base/check_op.h"
+ #include "base/compiler_specific.h"
+ #include "base/numerics/safe_conversions.h"
++#include "base/prium_core/prium_shm_config.h"
++#include "base/prium_core/prium_stealth_math.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_dom_point_init.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_dompointinit_unrestricteddouble.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"  // IWYU pragma: keep (https://github.com/clangd/clangd/issues/2044)
+@@ -156,6 +158,11 @@ void CanvasPath::quadraticCurveTo(double double_cpx,
+       !std::isfinite(y)) [[unlikely]] {
+     return;
+   }
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE)) {
++    cpx += prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 1u);
++    cpy += prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 2u);
++  }
+   UpdatePathFromLineOrArcIfNecessaryForMutation();
+   gfx::PointF p1(x, y);
+   gfx::PointF cp(cpx, cpy);
+@@ -189,6 +196,13 @@ void CanvasPath::bezierCurveTo(double double_cp1x,
+       [[unlikely]] {
+     return;
+   }
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE)) {
++    cp1x += prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 3u);
++    cp1y += prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 4u);
++    cp2x += prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 5u);
++    cp2y += prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 6u);
++  }
+   UpdatePathFromLineOrArcIfNecessaryForMutation();
+ 
+   gfx::PointF p1(x, y);
+@@ -452,6 +466,11 @@ void CanvasPath::arc(double double_x,
+     lineTo(x + radius * cosf(start_angle), y + radius * sinf(start_angle));
+     return;
+   }
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE) &&
++      radius > 4.0f) {
++    radius += prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 7u);
++  }
+ 
+   CanonicalizeAngle(&start_angle, &end_angle);
+   end_angle = AdjustEndAngle(start_angle, end_angle, anticlockwise);
+@@ -522,6 +541,14 @@ void CanvasPath::ellipse(double double_x,
+                       adjusted_end_angle, anticlockwise);
+     return;
+   }
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE) &&
++      radius_x > 4.0f && radius_y > 4.0f) {
++    radius_x +=
++        prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 8u);
++    radius_y +=
++        prium_core::ComputeCanvasCurveSubpixelDelta(prium_cfg.seed(), 9u);
++  }
+ 
+   path_builder_.AddEllipse(gfx::PointF(x, y), radius_x, radius_y, rotation,
+                            start_angle, adjusted_end_angle);

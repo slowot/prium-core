@@ -71,3 +71,47 @@ index 7001aa7..af84cc8 100644
    }
    return true;
  }
+diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
+index ca7a5e6..7644085 100644
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -54,6 +54,7 @@
+ #include "base/notreached.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/observer_list.h"
++#include "base/prium_core/prium_blackbox_logger.h"
+ #include "base/process/process_handle.h"
+ #include "base/rand_util.h"
+ #include "base/strings/strcat.h"
+@@ -5817,6 +5818,31 @@ void RenderProcessHostImpl::ProcessDied(
+   if (shutdown_exit_code_ != -1)
+     info.exit_code = shutdown_exit_code_;
+ 
++  bool is_abnormal_death = false;
++  switch (info.status) {
++    case base::TERMINATION_STATUS_ABNORMAL_TERMINATION:
++    case base::TERMINATION_STATUS_PROCESS_CRASHED:
++    case base::TERMINATION_STATUS_OOM:
++      is_abnormal_death = true;
++      break;
++#if BUILDFLAG(IS_CHROMEOS)
++    case base::TERMINATION_STATUS_PROCESS_WAS_KILLED_BY_OOM:
++      is_abnormal_death = true;
++      break;
++#endif
++    default:
++      break;
++  }
++  if (is_abnormal_death) {
++    prium_core::PriumBlackboxLogger::Get().EmitEvent(
++        "renderer_crash",
++        base::StrCat(
++            {"status=",
++             base::NumberToString(static_cast<int>(info.status)),
++             ",exit_code=",
++             base::NumberToString(info.exit_code)}));
++  }
++
+   within_process_died_observer_ = true;
+   for (auto& observer : observers_)
+     observer.RenderProcessExited(this, info);
