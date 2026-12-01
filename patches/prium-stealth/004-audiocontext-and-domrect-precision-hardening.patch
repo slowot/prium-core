@@ -1,20 +1,20 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 004/012] AudioBuffer & origin-preserving DOMRect precision hardening
+Subject: [PATCH 004/012] Unified Element+Range DOMRect & OscillatorHandler WebAudio DSP scaling
 
-Applies bounded, deterministic, std::isfinite-clamped perturbation to
-AudioBuffer::copyFromChannel readback and Element DOMRect/ClientRects width/height
-without shifting (x, y) layout origins.
+Applies deterministic post-zoom ComputeDomRectDimensionDelta across both Element
+and Range rect APIs (preserving (0, 0) exact and elems === range), and moves
+WebAudio seed scaling into OscillatorHandler::Process DSP synthesis so
+getChannelData() === copyFromChannel() and synthetic AudioBuffers remain untouched.
 
 diff --git a/third_party/blink/renderer/core/dom/element.cc b/third_party/blink/renderer/core/dom/element.cc
-index 1a2dc9d..08d70ec 100644
+index 1a2dc9d..73ab506 100644
 --- a/third_party/blink/renderer/core/dom/element.cc
 +++ b/third_party/blink/renderer/core/dom/element.cc
-@@ -27,12 +27,15 @@
- #include "third_party/blink/renderer/core/dom/element.h"
+@@ -28,11 +28,14 @@
  
  #include <algorithm>
-+#include <cmath>
  #include <bitset>
++#include <cmath>
  #include <limits>
  #include <memory>
  #include <ranges>
@@ -25,26 +25,24 @@ index 1a2dc9d..08d70ec 100644
  #include "base/feature_list.h"
  #include "cc/input/snap_selection_strategy.h"
  #include "components/viz/common/surfaces/tracked_element_rects.h"
-@@ -3541,9 +3544,17 @@ Vector<gfx::RectF> Element::GetClientRectsNoAdjustment() {
-   if (quads.empty()) {
-     return {};
+@@ -3485,9 +3488,16 @@ DOMRectList* Element::getClientRects() {
    }
+   LayoutObject* element_layout_object = GetLayoutObject();
+   DCHECK(element_layout_object);
 +  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-   Vector<gfx::RectF> result;
-   for (auto& quad : quads) {
--    result.emplace_back(quad.BoundingBox());
-+    gfx::RectF box = quad.BoundingBox();
+   for (auto& rect : rects) {
+     GetDocument().AdjustRectForScrollAndAbsoluteZoom(rect,
+                                                      *element_layout_object);
 +    if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
 +      const auto [dw, dh] = prium_core::ComputeDomRectDimensionDelta(
-+          box.width(), box.height(), prium_cfg.seed());
-+      box.set_width(box.width() + dw);
-+      box.set_height(box.height() + dh);
++          rect.width(), rect.height(), prium_cfg.seed());
++      rect.set_width(rect.width() + dw);
++      rect.set_height(rect.height() + dh);
 +    }
-+    result.emplace_back(box);
    }
-   return result;
+   return MakeGarbageCollected<DOMRectList>(rects);
  }
-@@ -3572,6 +3583,13 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
+@@ -3572,6 +3582,13 @@ gfx::RectF Element::GetBoundingClientRectNoLifecycleUpdate() const {
    DCHECK(element_layout_object);
    GetDocument().AdjustRectForScrollAndAbsoluteZoom(result,
                                                     *element_layout_object);
@@ -58,54 +56,106 @@ index 1a2dc9d..08d70ec 100644
    return result;
  }
  
-diff --git a/third_party/blink/renderer/modules/webaudio/audio_buffer.cc b/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
-index 9a66186..8826148 100644
---- a/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
-+++ b/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
-@@ -28,10 +28,14 @@
+diff --git a/third_party/blink/renderer/core/dom/range.cc b/third_party/blink/renderer/core/dom/range.cc
+index 4b6baab..5747703 100644
+--- a/third_party/blink/renderer/core/dom/range.cc
++++ b/third_party/blink/renderer/core/dom/range.cc
+@@ -25,6 +25,8 @@
  
- #include "third_party/blink/renderer/modules/webaudio/audio_buffer.h"
+ #include "third_party/blink/renderer/core/dom/range.h"
+ 
++#include "base/prium_core/prium_shm_config.h"
++#include "base/prium_core/prium_stealth_math.h"
+ #include "base/check.h"
+ #include "third_party/blink/renderer/core/display_lock/display_lock_document_state.h"
+ #include "third_party/blink/renderer/core/display_lock/display_lock_utilities.h"
+@@ -73,6 +75,7 @@
+ #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+ #include "ui/gfx/geometry/quad_f.h"
++#include "ui/gfx/geometry/rect_f.h"
+ 
+ namespace blink {
+ 
+@@ -1668,14 +1671,36 @@ DOMRectList* Range::getClientRects() const {
+   Vector<gfx::QuadF> quads;
+   GetBorderAndTextQuads(quads);
+ 
+-  return MakeGarbageCollected<DOMRectList>(quads);
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (!prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
++    return MakeGarbageCollected<DOMRectList>(quads);
++  }
++  Vector<gfx::RectF> rects;
++  rects.ReserveInitialCapacity(quads.size());
++  for (const gfx::QuadF& quad : quads) {
++    gfx::RectF box = quad.BoundingBox();
++    const auto [dw, dh] = prium_core::ComputeDomRectDimensionDelta(
++        box.width(), box.height(), prium_cfg.seed());
++    box.set_width(box.width() + dw);
++    box.set_height(box.height() + dh);
++    rects.push_back(box);
++  }
++  return MakeGarbageCollected<DOMRectList>(rects);
+ }
+ 
+ DOMRect* Range::getBoundingClientRect() const {
+   // TODO(crbug.com/1499981): This should be removed once synchronized scrolling
+   // impact is understood.
+   SyncScrollAttemptHeuristic::DidAccessScrollOffset();
+-  return DOMRect::FromRectF(BoundingRect());
++  gfx::RectF rect = BoundingRect();
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_DOMRECT_NOISE)) {
++    const auto [dw, dh] = prium_core::ComputeDomRectDimensionDelta(
++        rect.width(), rect.height(), prium_cfg.seed());
++    rect.set_width(rect.width() + dw);
++    rect.set_height(rect.height() + dh);
++  }
++  return DOMRect::FromRectF(rect);
+ }
+ 
+ // TODO(editing-dev): We should make
+diff --git a/third_party/blink/renderer/modules/webaudio/oscillator_handler.cc b/third_party/blink/renderer/modules/webaudio/oscillator_handler.cc
+index 626773b..113d9d8 100644
+--- a/third_party/blink/renderer/modules/webaudio/oscillator_handler.cc
++++ b/third_party/blink/renderer/modules/webaudio/oscillator_handler.cc
+@@ -4,10 +4,14 @@
+ 
+ #include "third_party/blink/renderer/modules/webaudio/oscillator_handler.h"
  
 +#include <algorithm>
+ #include <array>
 +#include <cmath>
- #include <memory>
+ #include <limits>
+ #include <utility>
  
- #include "base/check_op.h"
 +#include "base/prium_core/prium_shm_config.h"
++#include "base/prium_core/prium_stealth_math.h"
  #include "base/compiler_specific.h"
-+#include "base/numerics/checked_math.h"
  #include "base/containers/span.h"
- #include "third_party/blink/renderer/bindings/modules/v8/v8_audio_buffer_options.h"
- #include "third_party/blink/renderer/modules/webaudio/base_audio_context.h"
-@@ -266,6 +270,31 @@ void AudioBuffer::copyFromChannel(NotShared<DOMFloat32Array> destination,
-   DCHECK(dst.data());
+ #include "base/synchronization/lock.h"
+@@ -757,6 +761,23 @@ void OscillatorHandler::Process(uint32_t frames_to_process) {
  
-   dst.first(count).copy_from(src.subspan(buffer_offset, count));
-+
+   virtual_read_index_ = virtual_read_index;
+ 
 +  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_AUDIO_NOISE) && count > 0) {
-+    base::CheckedNumeric<size_t> safe_count = count;
-+    if (safe_count.IsValid() && safe_count.ValueOrDie() <= dst.size()) {
-+      base::span<float> out_span = dst.first(safe_count.ValueOrDie());
-+      const uint32_t seed32 =
-+          static_cast<uint32_t>(prium_cfg.seed() ^ (prium_cfg.seed() >> 32));
-+      for (size_t i = 0; i < out_span.size(); ++i) {
-+        const float sample = out_span[i];
-+        if (!std::isfinite(sample) || sample == 0.0f) {
-+          continue;
-+        }
-+        const uint32_t h =
-+            (seed32 ^ static_cast<uint32_t>(channel_number) * 747796405u ^
-+             static_cast<uint32_t>(i + buffer_offset) * 2891336453u);
-+        const float sign = (h & 1u) ? 1.0f : -1.0f;
-+        const float eps =
-+            sign * (static_cast<float>((h >> 1u) & 0xFFu) / 255.0f) * 1e-6f;
-+        const float perturbed = sample + eps;
-+        out_span[i] =
-+            std::isfinite(perturbed) ? std::clamp(perturbed, -1.0f, 1.0f) : sample;
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_AUDIO_NOISE) && n > 0u) {
++    const double scale =
++        1.0 + prium_core::ComputeAudioSampleScaleDelta(prium_cfg.seed());
++    base::span<float> out_span =
++        output_bus->Channel(0)->MutableSpan().subspan(destination_index, n);
++    for (float& sample : out_span) {
++      if (!std::isfinite(sample) || sample == 0.0f) {
++        continue;
++      }
++      const double scaled = static_cast<double>(sample) * scale;
++      if (std::isfinite(scaled)) {
++        sample = static_cast<float>(std::clamp(scaled, -1.0, 1.0));
 +      }
 +    }
 +  }
++
+   output_bus->ClearSilentFlag();
  }
  
- void AudioBuffer::copyToChannel(NotShared<DOMFloat32Array> source,

@@ -152,19 +152,30 @@ check('4. PriumVault PRV1 AES-256-GCM envelope encrypt/decrypt roundtrip & tampe
   });
 });
 
-check('5. Native stealth coverage: ICU/Blink TZ, Win fonts, Sandbox handles, UA/ClientHints, Canvas math & WebGPU', () => {
+check('5. Native stealth coverage: ICU/Blink TZ+Locale, Win10/11 fonts, Sandbox handles, UA/ClientHints, Canvas/DOMRect/Audio & WebGPU', () => {
   assert.ok(combined.includes('PRIUM_CORE_SHM_HANDLE'));
   assert.ok(combined.includes('PRIUM_CORE_BLACKBOX_HANDLE'));
   assert.ok(combined.includes('icu::TimeZone::adoptDefault'));
+  assert.ok(combined.includes('SetDefaultIcuLocale'));
   assert.ok(combined.includes('TimeZoneController::OnTimeZoneChange'));
+  assert.ok(combined.includes('SpeechSynthesis::OnSetVoiceList'));
   assert.ok(combined.includes('IsAllowedBaselineWinFontFamily'));
   assert.ok(combined.includes('NavigatorBase::userAgent'));
   assert.ok(combined.includes('NavigatorBase::platform'));
+  assert.ok(combined.includes('NavigatorLanguage::EnsureUpdatedLanguage'));
+  assert.ok(combined.includes('kDisableNonProxiedUdp'));
   assert.ok(combined.includes('GetUserAgentMetadata'));
+  assert.ok(combined.includes('Google Chrome'));
   assert.ok(combined.includes('ConnectionFactoryImpl::Connect'));
   assert.ok(combined.includes('CheckinRequest::Start'));
-  assert.ok(combined.includes('PerturbRgbaPixelsDeterministic'));
+  assert.ok(combined.includes('ComputeCanvasTextSubpixelOffset'));
+  assert.ok(combined.includes('BaseRenderingContext2D::DrawTextInternal'));
+  assert.ok(!combined.includes('PerturbRgbaPixelsDeterministic'));
   assert.ok(combined.includes('ComputeDomRectDimensionDelta'));
+  assert.ok(combined.includes('Range::getClientRects'));
+  assert.ok(combined.includes('ComputeAudioSampleScaleDelta'));
+  assert.ok(combined.includes('OscillatorHandler::Process'));
+  assert.ok(!combined.includes('AudioBuffer::copyFromChannel'));
   assert.ok(combined.includes('NavigatorDeviceMemory::deviceMemory'));
   assert.ok(combined.includes('NavigatorConcurrentHardware::hardwareConcurrency'));
   assert.ok(combined.includes('ComputeWebBatteryStatus'));

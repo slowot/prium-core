@@ -1,9 +1,9 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 011/012] Native Battery desktop parity, WebGPU architecture/vendor alignment & unified OffscreenCanvas guard
+Subject: [PATCH 011/012] Native Battery desktop parity & WebGPU architecture/vendor alignment
 
-Normalizes BatteryStatusManagerWin without removing getBattery(), aligns
-GPUAdapter vendor/architecture/description/driver consistently, and applies the
-shared PerturbRgbaPixelsDeterministic Unpremul pass in OffscreenCanvas::convertToBlob.
+Normalizes BatteryStatusManagerWin without removing getBattery() and aligns
+GPUAdapter vendor/architecture/description/driver consistently. OffscreenCanvas
+shares BaseRenderingContext2D::DrawTextInternal from patch 002 directly.
 
 diff --git a/services/device/battery/battery_status_manager_win.cc b/services/device/battery/battery_status_manager_win.cc
 index b75b090..82c23dd 100644
@@ -31,63 +31,6 @@ index b75b090..82c23dd 100644
    status.charging = win_status.ACLineStatus != WIN_AC_LINE_STATUS_OFFLINE;
  
    // Set level if available. Otherwise keep the default value which is 1.
-diff --git a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
-index 5f1c6f5..758788f 100644
---- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
-+++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
-@@ -7,7 +7,13 @@
- #include <memory>
- #include <utility>
- 
-+#include "base/prium_core/prium_shm_config.h"
-+#include "base/prium_core/prium_stealth_math.h"
-+#include "base/compiler_specific.h"
-+#include "base/containers/span.h"
- #include "base/feature_list.h"
-+#include "base/numerics/checked_math.h"
-+#include "third_party/skia/include/core/SkBitmap.h"
- #include "base/metrics/histogram_functions.h"
- #include "base/numerics/safe_conversions.h"
- #include "base/task/single_thread_task_runner.h"
-@@ -605,6 +611,38 @@ ScriptPromise<Blob> OffscreenCanvas::convertToBlob(
-   base::TimeTicks start_time = base::TimeTicks::Now();
-   scoped_refptr<StaticBitmapImage> image_bitmap = context_->GetImage();
-   if (image_bitmap) {
-+    const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+    if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE)) {
-+      const cc::PaintImage paint_image =
-+          image_bitmap->PaintImageForCurrentFrame();
-+      const SkImageInfo sk_info = paint_image.GetSkImageInfo()
-+                                      .makeColorType(kRGBA_8888_SkColorType)
-+                                      .makeAlphaType(kUnpremul_SkAlphaType);
-+      base::CheckedNumeric<size_t> row_bytes =
-+          static_cast<size_t>(sk_info.width());
-+      row_bytes *= 4u;
-+      base::CheckedNumeric<size_t> total_bytes = row_bytes;
-+      total_bytes *= static_cast<size_t>(sk_info.height());
-+      SkBitmap bitmap;
-+      if (sk_info.width() > 0 && sk_info.height() > 0 &&
-+          row_bytes.IsValid() && total_bytes.IsValid() &&
-+          bitmap.tryAllocPixels(sk_info, row_bytes.ValueOrDie()) &&
-+          paint_image.readPixels(sk_info, bitmap.getPixels(),
-+                                 bitmap.rowBytes(), 0, 0)) {
-+        base::span<uint8_t> pixel_span = UNSAFE_TODO(base::span<uint8_t>(
-+            static_cast<uint8_t*>(bitmap.getPixels()),
-+            total_bytes.ValueOrDie()));
-+        prium_core::PerturbRgbaPixelsDeterministic(
-+            pixel_span, static_cast<size_t>(sk_info.width()),
-+            static_cast<size_t>(sk_info.height()), bitmap.rowBytes(), 0u, 0u,
-+            prium_cfg.seed());
-+        bitmap.setImmutable();
-+        if (auto safe_img = UnacceleratedStaticBitmapImage::Create(
-+                bitmap.asImage())) {
-+          image_bitmap = std::move(safe_img);
-+        }
-+      }
-+    }
-     auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<Blob>>(
-         script_state, exception_state.GetContext());
-     CanvasAsyncBlobCreator::ToBlobFunctionType function_type =
 diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
 index 5d35a35..48e37d6 100644
 --- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc

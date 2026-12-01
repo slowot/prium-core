@@ -1,11 +1,9 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 005/012] WebRTC host ICE scrub, CDP stealth, UA/platform & full Client Hints alignment
+Subject: [PATCH 005/012] WebRTC non-proxied UDP policy, CDP stealth, Accept-Language, NavigatorLanguage & Chrome Client Hints
 
-Scrubs local non-mDNS host ICE candidates under WebRTC stealth, sets
-navigator.webdriver to false and suppresses cdc_ marker injection under passive
-CDP stealth, aligns NavigatorBase::userAgent, NavigatorBase::platform and
-embedder_support::GetUserAgent across Page + Workers, and unifies low- &
-high-entropy UserAgentMetadata in embedder_support::GetUserAgentMetadata.
+Enforces disable_non_proxied_udp and Accept-Language in renderer_preferences_util,
+scrubs non-mDNS local host ICE candidates, aligns NavigatorLanguage across Page +
+Workers, suppresses webdriver/cdc_, and emits Google Chrome Client Hints brands.
 
 diff --git a/chrome/test/chromedriver/chrome/devtools_client_impl.cc b/chrome/test/chromedriver/chrome/devtools_client_impl.cc
 index aafdeeb..131dd0d 100644
@@ -31,8 +29,59 @@ index aafdeeb..131dd0d 100644
    if (id_ != kBrowserwideDevToolsClientId &&
        (GetOwner() == nullptr || !GetOwner()->IsServiceWorker())) {
      // The method Page.addScriptToEvaluateOnNewDocument used below has no effect
+diff --git a/chrome/browser/renderer_preferences_util.cc b/chrome/browser/renderer_preferences_util.cc
+index 8a64a3b..fe493b9 100644
+--- a/chrome/browser/renderer_preferences_util.cc
++++ b/chrome/browser/renderer_preferences_util.cc
+@@ -7,8 +7,11 @@
+ #include <stdint.h>
+ 
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
++#include "base/prium_core/prium_shm_config.h"
++
+ #include "base/logging.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+@@ -170,6 +173,12 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
+ 
+   prefs->webrtc_ip_handling_policy = blink::ToWebRTCIPHandlingPolicy(
+       pref_service->GetString(prefs::kWebRTCIPHandlingPolicy));
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_WEBRTC_STEALTH) &&
++      prium_cfg.webrtc_policy() == "disable_non_proxied_udp") {
++    prefs->webrtc_ip_handling_policy =
++        blink::mojom::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp;
++  }
+ 
+   for (const base::Value& entry :
+        pref_service->GetList(prefs::kWebRTCIPHandlingUrl)) {
+@@ -207,6 +216,21 @@ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
+       pref_service->GetList(prefs::kWebRtcLocalIpsAllowedUrls));
+   prefs->accept_languages = GetLanguageListForProfile(
+       profile, pref_service->GetString(language::prefs::kAcceptLanguages));
++  if (prium_cfg.is_loaded() && !prium_cfg.locale().empty()) {
++    std::string norm = prium_cfg.locale();
++    for (char& ch : norm) {
++      if (ch == '_') {
++        ch = '-';
++      }
++    }
++    std::string accept = norm;
++    const size_t sep = norm.find('-');
++    if (sep != std::string::npos && sep > 0u) {
++      accept.push_back(',');
++      accept.append(norm.substr(0, sep));
++    }
++    prefs->accept_languages = accept;
++  }
+ #if !BUILDFLAG(IS_MAC)
+   prefs->plugin_fullscreen_allowed =
+       pref_service->GetBoolean(prefs::kFullscreenAllowed);
 diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
-index 8332938..06312f9 100644
+index 8332938..ee058f5 100644
 --- a/components/embedder_support/user_agent_utils.cc
 +++ b/components/embedder_support/user_agent_utils.cc
 @@ -14,6 +14,7 @@
@@ -43,7 +92,19 @@ index 8332938..06312f9 100644
  #include "base/command_line.h"
  #include "base/feature_list.h"
  #include "base/logging.h"
-@@ -483,6 +484,10 @@ std::optional<std::string> GetUserAgentFromCommandLine() {
+@@ -162,6 +163,11 @@ const blink::UserAgentBrandList GetUserAgentBrandList(
+ #if !BUILDFLAG(CHROMIUM_BRANDING)
+   brand = version_info::GetProductName();
+ #endif
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CLIENT_HINTS) &&
++      (!brand.has_value() || *brand == "Chromium")) {
++    brand = "Google Chrome";
++  }
+ 
+   std::string brand_version =
+       output_version_type == blink::UserAgentBrandVersionType::kFullVersion
+@@ -483,6 +489,10 @@ std::optional<std::string> GetUserAgentFromCommandLine() {
  }
  
  std::string GetUserAgent() {
@@ -54,7 +115,7 @@ index 8332938..06312f9 100644
    std::optional<std::string> custom_ua = GetUserAgentFromCommandLine();
    if (custom_ua.has_value()) {
      return custom_ua.value();
-@@ -640,6 +645,18 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+@@ -640,6 +650,18 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
        GetUserAgentBrandMajorVersionListInternal(std::nullopt);
    metadata.mobile = GetMobileBitForUAMetadata();
    metadata.platform = GetPlatformForUAMetadata();
@@ -73,7 +134,7 @@ index 8332938..06312f9 100644
  
    // For users providing a valid user-agent override via the command line:
    // If kUACHOverrideBlank is enabled, set user-agent metadata with the
-@@ -668,6 +685,24 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+@@ -668,6 +690,24 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
    metadata.bitness = GetCpuBitness();
    metadata.wow64 = IsWoW64();
    metadata.platform_version = GetPlatformVersion();
@@ -155,6 +216,49 @@ index 72964f4..8eddc78 100644
    if (RuntimeEnabledFeatures::AutomationControlledEnabled())
      return true;
  
+diff --git a/third_party/blink/renderer/core/frame/navigator_language.cc b/third_party/blink/renderer/core/frame/navigator_language.cc
+index a333624..41729d3 100644
+--- a/third_party/blink/renderer/core/frame/navigator_language.cc
++++ b/third_party/blink/renderer/core/frame/navigator_language.cc
+@@ -4,6 +4,10 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator_language.h"
+ 
++#include <string>
++#include <string_view>
++
++#include "base/prium_core/prium_shm_config.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+ #include "third_party/blink/renderer/platform/language.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+@@ -61,6 +65,27 @@ void NavigatorLanguage::SetLanguagesDirty() {
+ }
+ 
+ void NavigatorLanguage::EnsureUpdatedLanguage() {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && !prium_cfg.locale().empty()) {
++    if (languages_dirty_) {
++      std::string norm = prium_cfg.locale();
++      for (char& ch : norm) {
++        if (ch == '_') {
++          ch = '-';
++        }
++      }
++      std::string spec = norm;
++      const size_t sep = norm.find('-');
++      if (sep != std::string::npos && sep > 0u) {
++        spec.push_back(',');
++        spec.append(norm.substr(0, sep));
++      }
++      languages_ = ParseAndSanitize(String::FromUtf8(std::string_view(spec)));
++      languages_dirty_ = false;
++    }
++    return;
++  }
++
+   String accept_languages_override;
+   probe::ApplyAcceptLanguageOverride(execution_context_,
+                                      &accept_languages_override);
 diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
 index 5003edf..730604c 100644
 --- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc

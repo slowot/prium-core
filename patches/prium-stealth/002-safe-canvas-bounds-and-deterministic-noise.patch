@@ -1,10 +1,10 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 002/012] Unified Canvas2D ToDataURL, toBlob & getImageData deterministic noise
+Subject: [PATCH 002/012] Draw-time Canvas2D & OffscreenCanvas subpixel text rasterization
 
-Uses shared prium_core::PerturbRgbaPixelsDeterministic with Unpremul RGBA
-readback across HTMLCanvasElement::ToDataURLInternal, HTMLCanvasElement::toBlob,
-and BaseRenderingContext2D::getImageDataInternal so full-surface exports and
-sub-rectangle readbacks produce 100% consistent pixels.
+Applies deterministic draw-time micro-subpixel offsets and scale factors in
+BaseRenderingContext2D::DrawTextInternal across Page + OffscreenCanvas Workers,
+removing post-hoc pixel readback XOR so getImageData/toDataURL/putImageData
+remain 100% self-consistent.
 
 diff --git a/base/BUILD.gn b/base/BUILD.gn
 index 1076d57..03624b5 100644
@@ -18,128 +18,73 @@ index 1076d57..03624b5 100644
      "allocator/allocator_check.cc",
      "allocator/allocator_check.h",
      "allocator/dispatcher/configuration.h",
-diff --git a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-index 09c4ad4..a47c86b 100644
---- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-+++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-@@ -33,7 +33,15 @@
- #include <memory>
- #include <utility>
- 
-+#include "base/prium_core/prium_shm_config.h"
-+#include "base/prium_core/prium_stealth_math.h"
- #include "base/auto_reset.h"
-+#include "base/compiler_specific.h"
-+#include "base/containers/span.h"
-+#include "cc/paint/paint_image.h"
-+#include "third_party/blink/renderer/platform/graphics/unaccelerated_static_bitmap_image.h"
-+#include "third_party/skia/include/core/SkBitmap.h"
-+#include "third_party/skia/include/core/SkImageInfo.h"
- #include "base/feature_list.h"
- #include "base/functional/callback_helpers.h"
- #include "base/location.h"
-@@ -169,6 +177,43 @@ BASE_FEATURE(kOneCopyCanvasCapture,
- constexpr int kDefaultCanvasWidth = 300;
- constexpr int kDefaultCanvasHeight = 150;
- 
-+scoped_refptr<StaticBitmapImage> PerturbCanvasSnapshotIfEnabled(
-+    scoped_refptr<StaticBitmapImage> image_bitmap) {
-+  if (!image_bitmap) {
-+    return image_bitmap;
-+  }
-+  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+  if (!prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE)) {
-+    return image_bitmap;
-+  }
-+  const cc::PaintImage paint_image = image_bitmap->PaintImageForCurrentFrame();
-+  const SkImageInfo sk_info = paint_image.GetSkImageInfo()
-+                                  .makeColorType(kRGBA_8888_SkColorType)
-+                                  .makeAlphaType(kUnpremul_SkAlphaType);
-+  base::CheckedNumeric<size_t> row_bytes = static_cast<size_t>(sk_info.width());
-+  row_bytes *= 4u;
-+  base::CheckedNumeric<size_t> total_bytes = row_bytes;
-+  total_bytes *= static_cast<size_t>(sk_info.height());
-+  SkBitmap bitmap;
-+  if (sk_info.width() > 0 && sk_info.height() > 0 && row_bytes.IsValid() &&
-+      total_bytes.IsValid() &&
-+      bitmap.tryAllocPixels(sk_info, row_bytes.ValueOrDie()) &&
-+      paint_image.readPixels(sk_info, bitmap.getPixels(), bitmap.rowBytes(),
-+                             0, 0)) {
-+    base::span<uint8_t> pixel_span = UNSAFE_TODO(base::span<uint8_t>(
-+        static_cast<uint8_t*>(bitmap.getPixels()), total_bytes.ValueOrDie()));
-+    prium_core::PerturbRgbaPixelsDeterministic(
-+        pixel_span, static_cast<size_t>(sk_info.width()),
-+        static_cast<size_t>(sk_info.height()), bitmap.rowBytes(), 0u, 0u,
-+        prium_cfg.seed());
-+    bitmap.setImmutable();
-+    if (auto safe_img = UnacceleratedStaticBitmapImage::Create(bitmap.asImage())) {
-+      return safe_img;
-+    }
-+  }
-+  return image_bitmap;
-+}
-+
- // A default value of quality argument for toDataURL and toBlob
- // It is in an invalid range (outside 0.0 - 1.0) so that it will not be
- // misinterpreted as a user-input value
-@@ -1477,7 +1522,8 @@ String HTMLCanvasElement::ToDataURLInternal(
-   ImageEncodingMimeType encoding_mime_type =
-       ImageEncoderUtils::ToEncodingMimeType(mime_type);
- 
--  scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(source_buffer);
-+  scoped_refptr<StaticBitmapImage> image_bitmap =
-+      PerturbCanvasSnapshotIfEnabled(Snapshot(source_buffer));
-   if (image_bitmap) {
-     std::unique_ptr<ImageDataBuffer> data_buffer =
-         ImageDataBuffer::Create(image_bitmap);
-@@ -1581,7 +1627,8 @@ void HTMLCanvasElement::toBlob(V8BlobCallback* callback,
-       ImageEncoderUtils::ToEncodingMimeType(mime_type);
- 
-   CanvasAsyncBlobCreator* async_creator = nullptr;
--  scoped_refptr<StaticBitmapImage> image_bitmap = Snapshot(kBackBuffer);
-+  scoped_refptr<StaticBitmapImage> image_bitmap =
-+      PerturbCanvasSnapshotIfEnabled(Snapshot(kBackBuffer));
-   if (image_bitmap) {
-     auto* options = ImageEncodeOptions::Create();
-     options->setType(ImageEncoderUtils::MimeTypeName(encoding_mime_type));
 diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-index 95fa446..fdb58e1 100644
+index 95fa446..1845ba0 100644
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-@@ -16,7 +16,11 @@
+@@ -16,6 +16,8 @@
  #include <utility>
  
  #include "base/byte_size.h"
 +#include "base/prium_core/prium_shm_config.h"
 +#include "base/prium_core/prium_stealth_math.h"
  #include "base/check.h"
-+#include "base/compiler_specific.h"
-+#include "base/containers/span.h"
  #include "base/check_op.h"
  #include "base/feature_list.h"
- #include "base/location.h"
-@@ -1517,6 +1521,24 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
-           snapshot->PaintImageForCurrentFrame().GetSkImageInfo().bounds();
-       DCHECK(!bounds.intersect(SkIRect::MakeXYWH(sx, sy, sw, sh)));
-     }
-+    const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+    if (read_pixels_successful &&
-+        prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE)) {
-+      base::CheckedNumeric<size_t> checked_bytes =
-+          image_data_pixmap.computeByteSize();
-+      if (checked_bytes.IsValid() && checked_bytes.ValueOrDie() > 0u &&
-+          image_data_pixmap.writable_addr()) {
-+        base::span<uint8_t> pixel_span = UNSAFE_TODO(base::span<uint8_t>(
-+            static_cast<uint8_t*>(image_data_pixmap.writable_addr()),
-+            checked_bytes.ValueOrDie()));
-+        prium_core::PerturbRgbaPixelsDeterministic(
-+            pixel_span, static_cast<size_t>(image_data_pixmap.width()),
-+            static_cast<size_t>(image_data_pixmap.height()),
-+            image_data_pixmap.rowBytes(),
-+            sx > 0 ? static_cast<size_t>(sx) : 0u,
-+            sy > 0 ? static_cast<size_t>(sy) : 0u, prium_cfg.seed());
-+      }
+@@ -2135,6 +2137,16 @@ void BaseRenderingContext2D::DrawTextInternal(
+   TextRun text_run(text, direction, bidi_override);
+   // Draw the item text at the correct point.
+   gfx::PointF location(ClampTo<float>(x), ClampTo<float>(y));
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  float prium_scale_x = 1.0f;
++  float prium_scale_y = 1.0f;
++  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE)) {
++    const auto [dx, dy] =
++        prium_core::ComputeCanvasTextSubpixelOffset(prium_cfg.seed());
++    location.Offset(dx, dy);
++    prium_scale_x = 1.0f + dx * 0.25f;
++    prium_scale_y = 1.0f + dy * 0.25f;
++  }
+   gfx::RectF bounds;
+   double font_width = 0;
+   if (run_start == 0 && run_end == text.length()) [[likely]] {
+@@ -2200,14 +2212,27 @@ void BaseRenderingContext2D::DrawTextInternal(
+     InflateStrokeRect(bounds);
+   }
+ 
+-  if (use_max_width) {
++  const bool apply_prium_text_scale =
++      prium_cfg.HasFeature(prium_core::PRIUM_FEAT_CANVAS_NOISE);
++  if (use_max_width || apply_prium_text_scale) {
+     paint_canvas->save();
+     // We draw when fontWidth is 0 so compositing operations (eg, a "copy" op)
+     // still work. As the width of canvas is scaled, so text can be scaled to
+     // match the given maxwidth, update text location so it appears on desired
+     // place.
+-    paint_canvas->scale(ClampTo<float>(width / font_width), 1);
+-    location.set_x(location.x() / ClampTo<float>(width / font_width));
++    float scale_x =
++        use_max_width ? ClampTo<float>(width / font_width) : 1.0f;
++    float scale_y = 1.0f;
++    if (apply_prium_text_scale) {
++      scale_x *= prium_scale_x;
++      scale_y *= prium_scale_y;
++    }
++    if (std::isfinite(scale_x) && std::isfinite(scale_y) &&
++        scale_x != 0.0f && scale_y != 0.0f) {
++      paint_canvas->scale(scale_x, scale_y);
++      location.set_x(location.x() / scale_x);
++      location.set_y(location.y() / scale_y);
 +    }
    }
  
-   return image_data;
+   Draw<OverdrawOp::kNone>(
+@@ -2235,7 +2260,7 @@ void BaseRenderingContext2D::DrawTextInternal(
+       NoOverdraw, bounds, paint_type, CanvasRenderingContext2DState::kNoImage,
+       CanvasPerformanceMonitor::DrawType::kText, /*resolve_filter=*/false);
+ 
+-  if (use_max_width) {
++  if (use_max_width || apply_prium_text_scale) {
+     // Make sure that `paint_canvas` is still valid and active. Calling `Draw`
+     // might reset `paint_canvas`. If that happens, `GetOrCreatePaintCanvas`
+     // will create a new `paint_canvas` and return a new address. This new

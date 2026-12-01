@@ -1,12 +1,13 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 009/012] Native ICU timezone adoption, Blink TimeZoneController hook & Windows font isolation
+Subject: [PATCH 009/012] Native ICU timezone+locale, SpeechSynthesis filtering & Win10/11 clean-install font allowlist
 
-Adopts PriumShmConfig::timezone() into icu::TimeZone at renderer startup, guards
-Blink TimeZoneController against host TimeZoneMonitor overrides across main
-page + Workers, and filters non-standard host-installed Windows fonts.
+Adopts PriumShmConfig timezone & locale into Chromium 159 ICU/Blink paths at
+renderer startup, filters SpeechSynthesis voices to the active locale primary
+subtag, and expands the Windows baseline font allowlist (including local unique faces)
+to complete Win10/11 clean-install fonts while blocking user-installed fonts.
 
 diff --git a/content/renderer/renderer_main.cc b/content/renderer/renderer_main.cc
-index 3066ee6..4c625f9 100644
+index 3066ee6..a00c24a 100644
 --- a/content/renderer/renderer_main.cc
 +++ b/content/renderer/renderer_main.cc
 @@ -8,7 +8,9 @@
@@ -19,7 +20,7 @@ index 3066ee6..4c625f9 100644
  #include "base/command_line.h"
  #include "base/debug/debugger.h"
  #include "base/debug/leak_annotations.h"
-@@ -155,6 +157,12 @@ int RendererMain(MainFunctionParams parameters) {
+@@ -155,6 +157,20 @@ int RendererMain(MainFunctionParams parameters) {
    base::CurrentProcess::GetInstance().SetProcessType(
        base::CurrentProcessType::PROCESS_RENDERER);
  
@@ -27,6 +28,14 @@ index 3066ee6..4c625f9 100644
 +  if (prium_cfg.is_loaded() && !prium_cfg.timezone().empty()) {
 +    icu::TimeZone::adoptDefault(icu::TimeZone::createTimeZone(
 +        icu::UnicodeString::fromUTF8(prium_cfg.timezone())));
++  }
++  if (prium_cfg.is_loaded() && !prium_cfg.locale().empty()) {
++    if (std::optional<base::i18n::LanguageTag> lang_tag =
++            base::i18n::GetLanguageTagFromString(prium_cfg.locale());
++        lang_tag.has_value()) {
++      base::i18n::SetDefaultIcuLocale(base::i18n::DefaultIcuLocaleSetterKey(),
++                                      *lang_tag);
++    }
 +  }
 +
    const base::CommandLine& command_line = *parameters.command_line;
@@ -100,61 +109,222 @@ index 270c78b..02950e2 100644
    }
    return host_timezone_id_;
  }
-diff --git a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
-index c1a11e4..4270e83 100644
---- a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
-+++ b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
-@@ -37,7 +37,12 @@
- #include <string>
- #include <utility>
+diff --git a/third_party/blink/renderer/platform/language.cc b/third_party/blink/renderer/platform/language.cc
+index 238920d..6b1e44c 100644
+--- a/third_party/blink/renderer/platform/language.cc
++++ b/third_party/blink/renderer/platform/language.cc
+@@ -25,6 +25,9 @@
  
-+#include <array>
+ #include "third_party/blink/renderer/platform/language.h"
+ 
 +#include <string_view>
 +
 +#include "base/prium_core/prium_shm_config.h"
- #include "base/debug/alias.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/platform/text/platform_locale.h"
+ #include "third_party/blink/renderer/platform/wtf/text/atomic_string.h"
+@@ -68,8 +71,12 @@ void InitializePlatformLanguage() {
+       // 2. since this is done very early on, we don't want to accidentally
+       //    collide with a hard coded static string (like "fr" on SVG).
+       const AtomicString, platform_language, (([]() {
+-        String canonicalized = CanonicalizeLanguageIdentifier(
+-            Platform::Current()->DefaultLocale());
++        const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++        String locale_str =
++            (prium_cfg.is_loaded() && !prium_cfg.locale().empty())
++                ? String::FromUtf8(std::string_view(prium_cfg.locale()))
++                : Platform::Current()->DefaultLocale();
++        String canonicalized = CanonicalizeLanguageIdentifier(locale_str);
+         if (!canonicalized.empty()) {
+           StringImpl* impl =
+               StringImpl::CreateStatic(base::as_chars(canonicalized.Span8()));
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+index 6c5b40a..f930a6a 100644
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+@@ -25,8 +25,12 @@
+ 
+ #include "third_party/blink/renderer/modules/speech/speech_synthesis.h"
+ 
++#include <string>
++#include <string_view>
+ #include <tuple>
+ 
++#include "base/prium_core/prium_shm_config.h"
 +#include "base/strings/string_util.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+@@ -85,7 +89,25 @@ SpeechSynthesis::SpeechSynthesis(LocalDOMWindow& window)
+ void SpeechSynthesis::OnSetVoiceList(
+     Vector<mojom::blink::SpeechSynthesisVoicePtr> mojom_voices) {
+   voice_list_.clear();
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  std::string target_primary;
++  if (prium_cfg.is_loaded() && !prium_cfg.locale().empty()) {
++    const std::string_view loc(prium_cfg.locale());
++    const size_t sep = loc.find_first_of("-_");
++    target_primary = base::ToLowerASCII(
++        sep == std::string_view::npos ? loc : loc.substr(0, sep));
++  }
+   for (auto& mojom_voice : mojom_voices) {
++    if (!target_primary.empty()) {
++      const std::string vlang = mojom_voice->lang.Utf8();
++      const std::string_view vsv(vlang);
++      const size_t vsep = vsv.find_first_of("-_");
++      const std::string v_primary = base::ToLowerASCII(
++          vsep == std::string_view::npos ? vsv : vsv.substr(0, vsep));
++      if (v_primary != target_primary) {
++        continue;
++      }
++    }
+     voice_list_.push_back(
+         MakeGarbageCollected<SpeechSynthesisVoice>(std::move(mojom_voice)));
+   }
+diff --git a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
+index c1a11e4..62e64c8 100644
+--- a/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
++++ b/third_party/blink/renderer/platform/fonts/win/font_cache_skia_win.cc
+@@ -35,8 +35,12 @@
+ 
+ #include <memory>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ 
++#include "base/prium_core/prium_shm_config.h"
++#include "base/strings/string_util.h"
++
+ #include "base/debug/alias.h"
  #include "base/feature_list.h"
  #include "base/metrics/histogram_functions.h"
- #include "base/trace_event/trace_event.h"
-@@ -299,6 +304,29 @@ static inline bool DeprecatedEqualIgnoringCase(const AtomicString& a,
+@@ -299,6 +303,116 @@ static inline bool DeprecatedEqualIgnoringCase(const AtomicString& a,
    return DeprecatedEqualIgnoringCase(a, ToAtomicString(b));
  }
  
-+static bool IsAllowedBaselineWinFontFamily(const AtomicString& family) {
-+  static constexpr std::array<std::string_view, 28> kBaselineFonts = {
-+      "arial",           "arial black",    "calibri",
-+      "cambria",         "cambria math",   "candara",
-+      "comic sans ms",   "consolas",       "constantia",
-+      "corbel",          "courier new",    "georgia",
-+      "impact",          "lucida console", "lucida sans unicode",
-+      "microsoft sans serif", "microsoft yahei", "mingliu",
-+      "ms gothic",       "palatino linotype", "segoe print",
-+      "segoe script",    "segoe ui",       "segoe ui emoji",
-+      "segoe ui symbol", "simsun",         "tahoma",
++static bool IsAllowedBaselineWinFontFamily(const AtomicString& family,
++                                           bool allow_variant_prefix) {
++  static constexpr std::string_view kBaselineFonts[] = {
++      "arial",
++      "arial black",
++      "bahnschrift",
++      "calibri",
++      "cambria",
++      "cambria math",
++      "candara",
++      "cascadia code",
++      "cascadia mono",
++      "comic sans ms",
++      "consolas",
++      "constantia",
++      "corbel",
++      "courier new",
++      "ebrima",
++      "franklin gothic",
++      "franklin gothic medium",
++      "gabriola",
++      "gadugi",
++      "georgia",
++      "hololens mdl2 assets",
++      "impact",
++      "ink free",
++      "javanese text",
++      "leelawadee ui",
++      "lucida console",
++      "lucida sans unicode",
++      "malgun gothic",
++      "marlett",
++      "microsoft himalaya",
++      "microsoft jhenghei",
++      "microsoft jhenghei ui",
++      "microsoft new tai lue",
++      "microsoft phagspa",
++      "microsoft sans serif",
++      "microsoft tai le",
++      "microsoft yahei",
++      "microsoft yahei ui",
++      "microsoft yi baiti",
++      "mingliu",
++      "mingliu-extb",
++      "mingliu_hkscs-extb",
++      "mongolian baiti",
++      "ms gothic",
++      "ms pgothic",
++      "ms ui gothic",
++      "mv boli",
++      "myanmar text",
++      "nirmala ui",
++      "nsimsun",
++      "palatino linotype",
++      "pmingliu",
++      "pmingliu-extb",
++      "sans serif collection",
++      "segoe fluent icons",
++      "segoe mdl2 assets",
++      "segoe print",
++      "segoe script",
++      "segoe ui",
++      "segoe ui black",
++      "segoe ui emoji",
++      "segoe ui historic",
++      "segoe ui light",
++      "segoe ui semibold",
++      "segoe ui semilight",
++      "segoe ui symbol",
++      "segoe ui variable",
++      "segoe ui variable display",
++      "segoe ui variable small",
++      "segoe ui variable text",
++      "simhei",
++      "simsun",
++      "simsun-extb",
++      "sitka",
++      "sitka banner",
++      "sitka display",
++      "sitka heading",
++      "sitka small",
++      "sitka subheading",
++      "sitka text",
++      "sylfaen",
++      "symbol",
++      "tahoma",
 +      "times new roman",
++      "trebuchet ms",
++      "verdana",
++      "webdings",
++      "wingdings",
++      "yu gothic",
++      "yu gothic ui",
 +  };
 +  const std::string lower = base::ToLowerASCII(family.Utf8());
 +  for (std::string_view allowed : kBaselineFonts) {
 +    if (lower == allowed) {
 +      return true;
 +    }
++    if (allow_variant_prefix && lower.size() > allowed.size() &&
++        lower.starts_with(allowed)) {
++      const char sep = lower[allowed.size()];
++      if (sep == ' ' || sep == '-') {
++        return true;
++      }
++    }
 +  }
-+  return lower == "trebuchet ms" || lower == "verdana" || lower == "webdings" ||
-+         lower == "wingdings";
++  return false;
 +}
 +
  static bool TypefacesMatchesFamily(const SkTypeface* tf,
                                     const AtomicString& family) {
    SkTypeface::LocalizedStrings* actual_families =
-@@ -415,6 +443,13 @@ const FontPlatformData* FontCache::CreateFontPlatformData(
+@@ -415,6 +529,15 @@ const FontPlatformData* FontCache::CreateFontPlatformData(
  
    std::string name;
  
 +  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
 +  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_FONT_SPOOF) &&
 +      alternate_font_name != AlternateFontName::kLastResort &&
-+      !IsAllowedBaselineWinFontFamily(creation_params.Family())) {
++      !IsAllowedBaselineWinFontFamily(
++          creation_params.Family(),
++          alternate_font_name == AlternateFontName::kLocalUniqueFace)) {
 +    return nullptr;
 +  }
 +

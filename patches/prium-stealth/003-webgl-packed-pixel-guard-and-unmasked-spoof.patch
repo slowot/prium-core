@@ -3,10 +3,11 @@ Subject: [PATCH 003/012] WebGL packed-pixel glReadPixels guard & unmasked vendor
 
 Hardens WebGL/WebGL2 glReadPixels against packed 16-bit buffer overruns
 (GL_UNSIGNED_SHORT_5_6_5, GL_UNSIGNED_SHORT_4_4_4_4, GL_UNSIGNED_SHORT_5_5_5_1)
-via base::CheckedNumeric + base::span and spoofs UNMASKED_VENDOR/RENDERER.
+via base::CheckedNumeric + base::span and spoofs UNMASKED_VENDOR/RENDERER
+without mutating readPixels vs toDataURL pixels.
 
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 44aa417..2602162 100644
+index 44aa417..5c23bac 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -27,10 +27,14 @@
@@ -50,14 +51,12 @@ index 44aa417..2602162 100644
          return WebGLAny(script_state,
                          String(ContextGL()->GetString(GL_VENDOR)));
        }
-@@ -5516,6 +5532,62 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
-     }
-     ContextGL()->ReadPixels(x, y, width, height, format, type, data);
-   }
-+
-+  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_WEBGL_SPOOF) && data &&
-+      width > 0 && height > 0) {
+@@ -5509,12 +5525,55 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+   if (isContextLost() || !GetDrawingBuffer())
+     return;
+ 
++  uint8_t* read_dst = data;
++  if (data && width > 0 && height > 0) {
 +    size_t bpp = 0u;
 +    switch (type) {
 +      case GL_UNSIGNED_SHORT_5_6_5:
@@ -66,50 +65,46 @@ index 44aa417..2602162 100644
 +        bpp = 2u;
 +        break;
 +      case GL_UNSIGNED_BYTE:
-+        bpp = (format == GL_RGB) ? 3u : 4u;
++        bpp = (format == GL_RGB) ? 3u : (format == GL_RGBA ? 4u : 0u);
 +        break;
 +      default:
 +        bpp = 0u;
 +        break;
 +    }
-+    base::CheckedNumeric<size_t> safe_cap =
-+        static_cast<size_t>(buffer_size.ValueOrDie());
-+    if (bpp > 0u && safe_cap.IsValid()) {
-+      base::span<uint8_t> dst_span =
-+          UNSAFE_TODO(base::span<uint8_t>(data, safe_cap.ValueOrDie()));
++    if (bpp > 0u) {
++      base::CheckedNumeric<size_t> safe_cap =
++          static_cast<size_t>(buffer_size.ValueOrDie());
 +      const size_t align =
 +          std::max<size_t>(1u, static_cast<size_t>(pack_alignment_));
 +      base::CheckedNumeric<size_t> row_bytes = static_cast<size_t>(width);
 +      row_bytes *= bpp;
 +      base::CheckedNumeric<size_t> padded = row_bytes + (align - 1u);
-+      if (padded.IsValid()) {
-+        const size_t stride =
-+            (static_cast<size_t>(padded.ValueOrDie()) / align) * align;
-+        base::CheckedNumeric<size_t> total_bytes =
-+            static_cast<size_t>(height - 1);
-+        total_bytes *= stride;
-+        total_bytes += row_bytes;
-+        if (total_bytes.IsValid() &&
-+            static_cast<size_t>(total_bytes.ValueOrDie()) <= dst_span.size()) {
-+          const uint32_t seed32 = static_cast<uint32_t>(
-+              prium_cfg.seed() ^ (prium_cfg.seed() >> 32));
-+          for (size_t py = 0; py < static_cast<size_t>(height); ++py) {
-+            for (size_t px = 0; px + 1 < static_cast<size_t>(width); ++px) {
-+              const size_t idx = (py * stride + px * bpp);
-+              if (((px ^ py ^ seed32) % 23u) != 0u) {
-+                continue;
-+              }
-+              if (bpp == 2u && idx + 1u < dst_span.size()) {
-+                dst_span[idx] ^= 0x01u;
-+              } else if (bpp >= 3u && idx + 2u < dst_span.size()) {
-+                dst_span[idx + 2u] ^= 0x01u;
-+              }
-+            }
-+          }
-+        }
++      base::CheckedNumeric<size_t> stride =
++          padded.IsValid() ? (padded.ValueOrDie() / align) * align : 0u;
++      base::CheckedNumeric<size_t> total_bytes =
++          static_cast<size_t>(height - 1);
++      total_bytes *= stride;
++      total_bytes += row_bytes;
++      if (!safe_cap.IsValid() || !row_bytes.IsValid() || !padded.IsValid() ||
++          !total_bytes.IsValid() ||
++          total_bytes.ValueOrDie() > safe_cap.ValueOrDie()) {
++        SynthesizeGLError(GL_INVALID_OPERATION, "readPixels",
++                          "ArrayBufferView not big enough for request");
++        return;
 +      }
++      base::span<uint8_t> dst_span =
++          UNSAFE_TODO(base::span<uint8_t>(data, safe_cap.ValueOrDie()));
++      read_dst = dst_span.data();
 +    }
 +  }
++
+   {
+     ScopedDrawingBufferBinder binder(GetDrawingBuffer(), framebuffer);
+     if (!binder.Succeeded()) {
+       return;
+     }
+-    ContextGL()->ReadPixels(x, y, width, height, format, type, data);
++    ContextGL()->ReadPixels(x, y, width, height, format, type, read_dst);
+   }
  }
  
- void WebGLRenderingContextBase::RenderbufferStorageImpl(

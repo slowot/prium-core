@@ -2,15 +2,11 @@
 #ifndef BASE_PRIUM_CORE_PRIUM_STEALTH_MATH_H_
 #define BASE_PRIUM_CORE_PRIUM_STEALTH_MATH_H_
 
-#include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <utility>
 
 #include "base/bit_cast.h"
-#include "base/containers/span.h"
-#include "base/numerics/checked_math.h"
 
 namespace prium_core {
 
@@ -21,59 +17,19 @@ inline uint64_t SplitMix64(uint64_t x) {
   return x ^ (x >> 31u);
 }
 
-// Single source of truth for Canvas2D / HTMLCanvasElement / OffscreenCanvas
-// deterministic LSB noise:
-// - Opaque pixels only (alpha == 255) so Premul/Unpremul roundtrips match.
-// - Skips pure black/white pixels so alpha/text saturation masks hold.
-// - Anchors coordinate mixing on (origin_x + x, origin_y + y) so sub-rect
-//   getImageData(sx, sy, w, h) agrees 100% with full toDataURL() / toBlob().
-inline void PerturbRgbaPixelsDeterministic(base::span<uint8_t> pixel_span,
-                                           size_t width,
-                                           size_t height,
-                                           size_t stride,
-                                           size_t origin_x,
-                                           size_t origin_y,
-                                           uint64_t seed) {
-  if (width == 0u || height == 0u || pixel_span.empty()) {
-    return;
-  }
-  base::CheckedNumeric<size_t> row_min = width;
-  row_min *= 4u;
-  if (!row_min.IsValid() || stride < row_min.ValueOrDie()) {
-    return;
-  }
-  base::CheckedNumeric<size_t> last_row_offset = height - 1u;
-  last_row_offset *= stride;
-  last_row_offset += row_min.ValueOrDie();
-  if (!last_row_offset.IsValid() ||
-      last_row_offset.ValueOrDie() > pixel_span.size()) {
-    return;
-  }
-
-  for (size_t py = 0; py < height; ++py) {
-    const uint64_t cy = static_cast<uint64_t>(origin_y) + static_cast<uint64_t>(py);
-    const size_t row_base = py * stride;
-    for (size_t px = 0; px < width; ++px) {
-      const size_t idx = row_base + px * 4u;
-      if (pixel_span[idx + 3u] != 255u) {
-        continue;
-      }
-      const uint8_t r = pixel_span[idx];
-      const uint8_t g = pixel_span[idx + 1u];
-      const uint8_t b = pixel_span[idx + 2u];
-      // Preserve pure black (0,0,0) and pure white (255,255,255) under b^1.
-      if ((r | g | (b & 0xFEu)) == 0u ||
-          (r & g & (b | 0x01u)) == 255u) {
-        continue;
-      }
-      const uint64_t cx = static_cast<uint64_t>(origin_x) + static_cast<uint64_t>(px);
-      const uint64_t h = SplitMix64(
-          seed ^ (cx * 0x9E3779B97F4A7C15ULL) ^ (cy * 0xBF58476D1CE4E5B9ULL));
-      if ((h % 29ULL) == 0ULL) {
-        pixel_span[idx + 2u] = b ^ 0x01u;
-      }
-    }
-  }
+// Deterministic draw-time micro-subpixel offset (dx, dy) strictly non-zero in
+// [-0.004f, +0.004f] for Canvas2D / OffscreenCanvas text rasterization.
+inline std::pair<float, float> ComputeCanvasTextSubpixelOffset(uint64_t seed) {
+  const uint64_t h1 = SplitMix64(seed ^ 0x517CC1B727220A95ULL);
+  const uint64_t h2 = SplitMix64(seed ^ 0x94D049BB133111EBULL);
+  const auto axis_offset = [](uint64_t h) -> float {
+    const float sign = (h & 1ULL) ? 1.0f : -1.0f;
+    const uint64_t bucket = ((h >> 1u) % 1000ULL) + 1ULL;
+    const float mag =
+        0.001f + (static_cast<float>(bucket) / 1000.0f) * 0.003f;
+    return sign * mag;
+  };
+  return {axis_offset(h1), axis_offset(h2)};
 }
 
 // Sub-pixel dimension delta in [-1e-4, +1e-4] keeping (x, y) origins exact.
@@ -99,6 +55,16 @@ inline std::pair<float, float> ComputeDomRectDimensionDelta(float width,
     return {0.0f, 0.0f};
   }
   return {dw, dh};
+}
+
+// Deterministic signed DSP scale delta in [-8e-7, -1e-7] U [1e-7, 8e-7]
+// applied in double precision during oscillator waveform synthesis before
+// AudioBuffer population so getChannelData() === copyFromChannel().
+inline double ComputeAudioSampleScaleDelta(uint64_t seed) {
+  const uint64_t h = SplitMix64(seed ^ 0xA0761D6478BD642FULL);
+  const double sign = (h & 1ULL) ? 1.0 : -1.0;
+  const uint64_t bucket = (h >> 1u) % 7000ULL;
+  return sign * (1.0e-7 + (static_cast<double>(bucket) / 7000.0) * 7.0e-7);
 }
 
 }  // namespace prium_core
