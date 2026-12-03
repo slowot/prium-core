@@ -1,4 +1,4 @@
-# Prium-Core Base GN Flags (Chromium 159.0.8154.34 Win64)
+# Prium-Core Base GN Flags (Chromium 159.0.8154.58 Win64)
 # Strict --fail-on-unused-args clean:
 # - No is_cfi (Linux/CrOS ELF only; Windows Official enables /guard:cf)
 # - No rustc_wrapper (not a declared GN arg in rust.gni)

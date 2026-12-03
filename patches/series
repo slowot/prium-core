@@ -1,4 +1,4 @@
-# Prium-Core Chromium 159.0.8154.34 Win64 patch series
+# Prium-Core Chromium 159.0.8154.58 Win64 patch series
 # 1. Windows MSVC / Clang / Rust build fixes
 win-toolchain/windows-compile-mini-installer.patch
 win-toolchain/windows-disable-clang-version-check.patch

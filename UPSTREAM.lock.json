@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "version": "159.0.8154.34",
+  "version": "159.0.8154.58",
   "upstream_git": "https://chromium.googlesource.com/chromium/src.git",
-  "source_tarball": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-159.0.8154.34-lite.tar.xz",
-  "source_hashes_url": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-159.0.8154.34-lite.tar.xz.hashes",
+  "source_tarball": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-159.0.8154.58-lite.tar.xz",
+  "source_hashes_url": "https://commondatastorage.googleapis.com/chromium-browser-official/chromium-159.0.8154.58-lite.tar.xz.hashes",
   "pgo_url_base": "https://storage.googleapis.com/chromium-optimization-profiles/pgo_profiles",
   "clang_version": "llvmorg-24-init-17044-gc3223914-1",
   "rust_version": "96a18bf5ffa2b24f9cf3d1c731a9eb121c1acad9-4-llvmorg-24-init-17044-gc3223914",

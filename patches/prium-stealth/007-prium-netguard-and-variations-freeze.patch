@@ -166,7 +166,7 @@ index a03063d..18a94ec 100644
  #include "base/byte_size.h"
  #include "base/command_line.h"
  #include "base/containers/fixed_flat_set.h"
-@@ -755,6 +756,21 @@ void URLLoader::OnDoneBeginningTrustTokenOperation(
+@@ -755,6 +756,22 @@ void URLLoader::OnDoneBeginningTrustTokenOperation(
  void URLLoader::ScheduleStart() {
    TRACE_EVENT("loading", "URLLoader::ScheduleStart",
                net::NetLogWithSourceToFlow(url_request_->net_log()));
@@ -174,7 +174,8 @@ index a03063d..18a94ec 100644
 +      (request_destination_ != network::mojom::RequestDestination::kEmpty) ||
 +      (url_request_->initiator().has_value() &&
 +       (url_request_->initiator()->scheme() == "http" ||
-+        url_request_->initiator()->scheme() == "https"));
++        url_request_->initiator()->scheme() == "https" ||
++        url_request_->initiator()->scheme() == "chrome-extension"));
 +  if (prium_core::PriumNetGuard::ShouldSinkholeInternalRequest(
 +          has_web_initiator,
 +          url_request_->traffic_annotation().unique_id_hash_code,

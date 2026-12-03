@@ -198,7 +198,7 @@ index c1a11e4..bc4609a 100644
  #include "base/debug/alias.h"
  #include "base/feature_list.h"
  #include "base/metrics/histogram_functions.h"
-@@ -131,24 +135,43 @@ const AtomicString& FontCache::SystemFontFamily() {
+@@ -131,24 +135,56 @@ const AtomicString& FontCache::SystemFontFamily() {
    return MenuFontFamily();
  }
  
@@ -208,12 +208,25 @@ index c1a11e4..bc4609a 100644
 +  if (!prium_cfg.is_loaded() || prium_cfg.locale().empty()) {
 +    return family_name;
 +  }
-+  const std::string_view loc(prium_cfg.locale());
++  const std::string lower_loc = base::ToLowerASCII(prium_cfg.locale());
++  const std::string_view loc(lower_loc);
 +  const size_t sep = loc.find_first_of("-_");
-+  const std::string primary = base::ToLowerASCII(
-+      sep == std::string_view::npos ? loc : loc.substr(0, sep));
-+  if (primary == "zh" || primary == "ja" || primary == "ko") {
-+    return family_name;
++  const std::string_view primary =
++      sep == std::string_view::npos ? loc : loc.substr(0, sep);
++  if (primary == "ja") {
++    return AtomicString("Yu Gothic UI");
++  }
++  if (primary == "ko") {
++    return AtomicString("Malgun Gothic");
++  }
++  if (primary == "zh") {
++    if (loc.find("tw") != std::string_view::npos ||
++        loc.find("hk") != std::string_view::npos ||
++        loc.find("mo") != std::string_view::npos ||
++        loc.find("hant") != std::string_view::npos) {
++      return AtomicString("Microsoft JhengHei UI");
++    }
++    return AtomicString("Microsoft YaHei UI");
 +  }
 +  return AtomicString("Segoe UI");
 +}

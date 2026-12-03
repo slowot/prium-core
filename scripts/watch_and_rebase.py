@@ -10,23 +10,77 @@ import logging
 import re
 import subprocess
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CHROMIUM_DASH_URL = 'https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Windows&num=5'
+LITE_TARBALL_URL_TMPL = (
+    'https://commondatastorage.googleapis.com/chromium-browser-official/'
+    'chromium-{version}-lite.tar.xz.hashes'
+)
+RETRYABLE_HTTP_CODES = {429, 503}
 
 logging.basicConfig(level=logging.INFO, format='[watch_and_rebase] %(levelname)s: %(message)s')
 LOG = logging.getLogger('watch_and_rebase')
 
 
-def parse_chromium_dash_stable(payload: list[dict]) -> str | None:
-    """Return the newest Stable Windows version string from ChromiumDash JSON."""
+def urlopen_with_retry(
+    req: urllib.request.Request,
+    timeout: int = 20,
+    max_retries: int = 4,
+    base_delay: float = 1.0,
+) -> tuple[int, bytes]:
+    """Fetch URL with exponential backoff on HTTP 429/503 and transient URLError."""
+    for attempt in range(max_retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.status, resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code in RETRYABLE_HTTP_CODES and attempt < max_retries:
+                delay = base_delay * (2**attempt)
+                LOG.warning('HTTP %s on %s; retrying in %.1fs...', exc.code, req.full_url, delay)
+                time.sleep(delay)
+                continue
+            raise
+        except urllib.error.URLError as exc:
+            if attempt < max_retries:
+                delay = base_delay * (2**attempt)
+                LOG.warning('URLError (%s) on %s; retrying in %.1fs...', exc.reason, req.full_url, delay)
+                time.sleep(delay)
+                continue
+            raise
+    raise RuntimeError(f'Exhausted retries for {req.full_url}')
+
+
+def parse_chromium_dash_candidates(payload: list[dict]) -> list[str]:
+    """Return ordered Stable Windows version strings from ChromiumDash JSON."""
+    versions: list[str] = []
     for entry in payload:
         ver = str(entry.get('version', '')).strip()
-        if re.match(r'^\d+\.\d+\.\d+\.\d+$', ver):
-            return ver
-    return None
+        if re.match(r'^\d+\.\d+\.\d+\.\d+$', ver) and ver not in versions:
+            versions.append(ver)
+    return versions
+
+
+def parse_chromium_dash_stable(payload: list[dict]) -> str | None:
+    """Return the newest Stable Windows version string from ChromiumDash JSON."""
+    candidates = parse_chromium_dash_candidates(payload)
+    return candidates[0] if candidates else None
+
+
+def verify_lite_tarball_hashes(version: str) -> bool:
+    """Verify official chromium-<ver>-lite.tar.xz.hashes returns HTTP 200."""
+    url = LITE_TARBALL_URL_TMPL.format(version=version)
+    req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'prium-core-rebase/1.0'})
+    try:
+        status, _ = urlopen_with_retry(req, timeout=15)
+        return status == 200
+    except urllib.error.HTTPError as exc:
+        LOG.info('Tarball hashes unavailable for %s (HTTP %s).', version, exc.code)
+        return False
 
 
 def parse_deps_metadata(deps_text: str) -> dict[str, str]:
@@ -47,19 +101,22 @@ def parse_dotgn_script_executable(dotgn_text: str) -> str | None:
 
 def fetch_latest_stable_windows() -> str:
     req = urllib.request.Request(CHROMIUM_DASH_URL, headers={'User-Agent': 'prium-core-rebase/1.0'})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = json.loads(resp.read().decode('utf-8'))
-    ver = parse_chromium_dash_stable(data)
-    if not ver:
-        raise RuntimeError('No valid Stable Windows release found in ChromiumDash response.')
-    return ver
+    _, raw = urlopen_with_retry(req, timeout=20)
+    data = json.loads(raw.decode('utf-8'))
+    candidates = parse_chromium_dash_candidates(data)
+    for ver in candidates:
+        if verify_lite_tarball_hashes(ver):
+            return ver
+    raise RuntimeError(
+        f'No Stable Windows release with available lite tarball hashes found in {candidates!r}.'
+    )
 
 
 def fetch_upstream_file(version: str, rel_path: str) -> str:
     url = f'https://chromium.googlesource.com/chromium/src/+/refs/tags/{version}/{rel_path}?format=TEXT'
     req = urllib.request.Request(url, headers={'User-Agent': 'prium-core-rebase/1.0'})
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return base64.b64decode(resp.read()).decode('utf-8')
+    _, raw = urlopen_with_retry(req, timeout=20)
+    return base64.b64decode(raw).decode('utf-8')
 
 
 def relocate_hunk_by_anchor(target_text: str, patch_text: str, anchors: list[dict]) -> str | None:
@@ -165,7 +222,6 @@ def run_self_test() -> int:
         subprocess.run(['git', 'add', 'foo.cc'], cwd=repo_dir, check=True)
         subprocess.run(['git', 'commit', '-m', 'base'], cwd=repo_dir, check=True, stdout=subprocess.DEVNULL)
 
-        # Shift lines down by 20 lines and alter adjacent comment so plain apply fails and --3way / anchor runs
         padding = '\n'.join(f'// line {i}' for i in range(1, 21)) + '\n'
         src_file.write_text(
             padding + 'int Header() { return 0; }\nint TargetFunc() {\n  return 1;\n}\n',
@@ -191,7 +247,6 @@ def run_self_test() -> int:
             encoding='utf-8',
         )
 
-        # Verify anchor relocation directly on the shifted file
         relocated = relocate_hunk_by_anchor(
             src_file.read_text(encoding='utf-8'),
             patch_file.read_text(encoding='utf-8'),

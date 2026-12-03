@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <cwchar>
@@ -201,6 +202,17 @@ void PriumShmConfig::LoadFromEnvironment() {
       local_copy.screen_height > 0 ? local_copy.screen_height : 1080u;
   device_pixel_ratio_ =
       local_copy.device_pixel_ratio > 0.0 ? local_copy.device_pixel_ratio : 1.0;
+  if (std::isfinite(local_copy.geo_latitude) &&
+      std::isfinite(local_copy.geo_longitude) &&
+      std::isfinite(local_copy.geo_accuracy) &&
+      local_copy.geo_accuracy > 0.0 &&
+      std::abs(local_copy.geo_latitude) <= 90.0 &&
+      std::abs(local_copy.geo_longitude) <= 180.0) {
+    geo_latitude_ = local_copy.geo_latitude;
+    geo_longitude_ = local_copy.geo_longitude;
+    geo_accuracy_ = local_copy.geo_accuracy;
+    has_geolocation_ = true;
+  }
 
   profile_id_ = ReadFixedUtf8(local_copy.profile_id);
   user_agent_ = ReadFixedUtf8(local_copy.user_agent);

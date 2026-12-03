@@ -5,7 +5,7 @@ Adds base/prium_core/prium_shm_config.{h,cc} inside //base (BASE_EXPORT)
 reading PRMKRN01 4096-byte Win32 shared memory via PRIUM_CORE_SHM_HANDLE
 inherited through Windows sandbox BrokerServices or PRIUM_CORE_SHM_KEY, with
 CRC32 verification, PriumVault offsets (1888..1940), volatile SecureZeroMemory
-cleanup, and kernel marker PriumCoreKernel/159.0.8154.34 prium-shm-v1.
+cleanup, and kernel marker PriumCoreKernel/159.0.8154.58 prium-shm-v1.
 
 diff --git a/base/BUILD.gn b/base/BUILD.gn
 index 76fb572..1076d57 100644
@@ -70,7 +70,7 @@ index 53ef508..880376e 100644
  
 +namespace version_info {
 +inline constexpr char kPriumCoreKernelMarker[] =
-+    "PriumCoreKernel/159.0.8154.34 prium-shm-v1";
++    "PriumCoreKernel/159.0.8154.58 prium-shm-v1";
 +}  // namespace version_info
 +
  #endif  // COMPONENTS_VERSION_INFO_VERSION_INFO_H_

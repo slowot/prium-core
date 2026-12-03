@@ -120,6 +120,9 @@ check('3. PriumNetGuard double-guard blocks telemetry host suffixes only when !h
   assert.equal(shouldSinkhole(true, 'https://accounts.google.com/ServiceLogin'), false);
   assert.equal(shouldSinkhole(true, 'https://accounts.google.com/.well-known/openid-configuration'), false);
   assert.equal(shouldSinkhole(true, 'https://accounts.google.com/ListAccounts?gpsia=1'), false);
+  const hasInitiatorExemption = (scheme) =>
+    scheme === 'http' || scheme === 'https' || scheme === 'chrome-extension';
+  assert.equal(shouldSinkhole(hasInitiatorExemption('chrome-extension'), 'https://www.googleapis.com/oauth2/v3/userinfo'), false);
   assert.equal(shouldSinkhole(false, 'https://safebrowsing.googleapis.com/v4/threatListUpdates'), true);
   assert.equal(shouldSinkhole(false, 'https://dl.google.com/release2/chrome_component'), false);
 });
@@ -162,6 +165,12 @@ check('5. Native stealth coverage: ICU/Blink TZ+Locale, Win10/11 fonts, Sandbox 
   assert.ok(combined.includes('SpeechSynthesis::OnSetVoiceList'));
   assert.ok(combined.includes('IsAllowedBaselineWinFontFamily'));
   assert.ok(combined.includes('NormalizeSystemFontFamilyForLocale'));
+  assert.ok(combined.includes('Yu Gothic UI'));
+  assert.ok(combined.includes('Malgun Gothic'));
+  assert.ok(combined.includes('Microsoft JhengHei UI'));
+  assert.ok(combined.includes('has_geolocation'));
+  assert.ok(combined.includes('GeolocationContext'));
+  assert.ok(combined.includes('chrome-extension'));
   assert.ok(combined.includes('NavigatorBase::userAgent'));
   assert.ok(combined.includes('NavigatorBase::platform'));
   assert.ok(combined.includes('NavigatorLanguage::EnsureUpdatedLanguage'));

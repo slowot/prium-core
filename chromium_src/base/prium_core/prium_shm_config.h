@@ -13,7 +13,7 @@
 namespace prium_core {
 
 inline constexpr char kPriumKernelVersionMarker[] =
-    "PriumCoreKernel/159.0.8154.34 prium-shm-v1";
+    "PriumCoreKernel/159.0.8154.58 prium-shm-v1";
 inline constexpr char kPriumShmEnvKey[] = "PRIUM_CORE_SHM_KEY";
 inline constexpr char kPriumShmHandleEnvKey[] = "PRIUM_CORE_SHM_HANDLE";
 // 8-byte ASCII magic "PRMKRN01" (C-string literal "PRMKRN01\0" prefix).
@@ -71,6 +71,12 @@ static_assert(sizeof(PriumKernelShmPayload) == kPriumShmPayloadSize,
               "PriumKernelShmPayload must be strictly 4096 bytes");
 static_assert(offsetof(PriumKernelShmPayload, seed) == 24,
               "seed offset mismatch");
+static_assert(offsetof(PriumKernelShmPayload, geo_latitude) == 64,
+              "geo_latitude offset mismatch");
+static_assert(offsetof(PriumKernelShmPayload, geo_longitude) == 72,
+              "geo_longitude offset mismatch");
+static_assert(offsetof(PriumKernelShmPayload, geo_accuracy) == 80,
+              "geo_accuracy offset mismatch");
 static_assert(offsetof(PriumKernelShmPayload, profile_id) == 96,
               "profile_id offset mismatch");
 static_assert(offsetof(PriumKernelShmPayload, user_agent) == 224,
@@ -106,6 +112,10 @@ class BASE_EXPORT PriumShmConfig {
   uint32_t screen_width() const { return screen_width_; }
   uint32_t screen_height() const { return screen_height_; }
   double device_pixel_ratio() const { return device_pixel_ratio_; }
+  bool has_geolocation() const { return has_geolocation_; }
+  double geo_latitude() const { return geo_latitude_; }
+  double geo_longitude() const { return geo_longitude_; }
+  double geo_accuracy() const { return geo_accuracy_; }
   const std::string& profile_id() const { return profile_id_; }
   const std::string& user_agent() const { return user_agent_; }
   const std::string& platform() const { return platform_; }
@@ -135,6 +145,10 @@ class BASE_EXPORT PriumShmConfig {
   uint32_t screen_width_ = 1920;
   uint32_t screen_height_ = 1080;
   double device_pixel_ratio_ = 1.0;
+  bool has_geolocation_ = false;
+  double geo_latitude_ = 0.0;
+  double geo_longitude_ = 0.0;
+  double geo_accuracy_ = 0.0;
   std::string profile_id_;
   std::string user_agent_;
   std::string platform_;

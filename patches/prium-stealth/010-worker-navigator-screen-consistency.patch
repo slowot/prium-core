@@ -1,9 +1,10 @@
 From: Prium-Core Maintainers <noreply@prium-core.invalid>
-Subject: [PATCH 010/012] Window/Worker Navigator & ScreenWin virtual display parity
+Subject: [PATCH 010/012] Window/Worker Navigator, ScreenWin & Geolocation PRMKRN01 parity
 
 Overrides NavigatorDeviceMemory::deviceMemory (<= 8) and
 NavigatorConcurrentHardware::hardwareConcurrency for both Page and Workers,
-and applies PRMKRN01 screen dimensions & devicePixelRatio in ScreenWin.
+applies PRMKRN01 screen dimensions & devicePixelRatio in ScreenWin, and
+hydrates GeolocationContext/GeolocationImpl from PRMKRN01 geolocation coordinates.
 
 diff --git a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
 index f5c0db2..a2dedf9 100644
@@ -86,3 +87,116 @@ index 7413df5..3811733 100644
    std::vector<Display> displays =
        ScreenWinDisplaysToDisplays(screen_win_displays_);
    if (displays != displays_) {
+diff --git a/services/device/geolocation/geolocation_context.cc b/services/device/geolocation/geolocation_context.cc
+index 51f2529..86150bd 100644
+--- a/services/device/geolocation/geolocation_context.cc
++++ b/services/device/geolocation/geolocation_context.cc
+@@ -8,6 +8,8 @@
+ #include <vector>
+ 
+ #include "base/memory/ptr_util.h"
++#include "base/prium_core/prium_shm_config.h"
++#include "base/time/time.h"
+ #include "mojo/public/cpp/bindings/self_owned_receiver.h"
+ #include "services/device/geolocation/geolocation_impl.h"
+ #include "services/device/geolocation/geolocation_provider.h"
+@@ -15,7 +17,26 @@
+ 
+ namespace device {
+ 
+-GeolocationContext::GeolocationContext() = default;
++namespace {
++
++mojom::GeopositionResultPtr BuildPriumGeopositionFromShm() {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (!prium_cfg.has_geolocation()) {
++    return nullptr;
++  }
++  auto position = mojom::Geoposition::New();
++  position->latitude = prium_cfg.geo_latitude();
++  position->longitude = prium_cfg.geo_longitude();
++  position->accuracy = prium_cfg.geo_accuracy();
++  position->timestamp = base::Time::Now();
++  position->is_precise = true;
++  return mojom::GeopositionResult::NewPosition(std::move(position));
++}
++
++}  // namespace
++
++GeolocationContext::GeolocationContext()
++    : geoposition_override_(BuildPriumGeopositionFromShm()) {}
+ 
+ GeolocationContext::~GeolocationContext() = default;
+ 
+@@ -36,6 +57,9 @@ void GeolocationContext::BindGeolocation(
+                           this, has_precise_permission);
+   impls_.push_back(base::WrapUnique<GeolocationImpl>(impl));
+   if (geoposition_override_) {
++    if (geoposition_override_->is_position()) {
++      geoposition_override_->get_position()->timestamp = base::Time::Now();
++    }
+     impl->SetOverride(*geoposition_override_);
+   } else {
+     impl->StartListeningForUpdates();
+@@ -45,6 +69,9 @@ void GeolocationContext::BindGeolocation(
+ void GeolocationContext::QueryCachedPosition(
+     QueryCachedPositionCallback callback) {
+   if (geoposition_override_) {
++    if (geoposition_override_->is_position()) {
++      geoposition_override_->get_position()->timestamp = base::Time::Now();
++    }
+     std::move(callback).Run(geoposition_override_->Clone());
+     return;
+   }
+@@ -95,6 +122,10 @@ void GeolocationContext::SetOverride(
+ }
+ 
+ void GeolocationContext::ClearOverride() {
++  if (auto shm_override = BuildPriumGeopositionFromShm()) {
++    SetOverride(std::move(shm_override));
++    return;
++  }
+   geoposition_override_.reset();
+   for (auto& impl : impls_) {
+     impl->ClearOverride();
+diff --git a/services/device/geolocation/geolocation_impl.cc b/services/device/geolocation/geolocation_impl.cc
+index 4083c0f..532db4e 100644
+--- a/services/device/geolocation/geolocation_impl.cc
++++ b/services/device/geolocation/geolocation_impl.cc
+@@ -11,6 +11,7 @@
+ #include "base/functional/bind.h"
+ #include "base/logging.h"
+ #include "base/metrics/histogram_functions.h"
++#include "base/time/time.h"
+ #include "components/content_settings/core/common/features.h"
+ #include "services/device/geolocation/geolocation_context.h"
+ #include "services/device/public/mojom/geoposition.mojom.h"
+@@ -58,6 +59,10 @@ GeolocationImpl::~GeolocationImpl() {
+ }
+ 
+ void GeolocationImpl::StartListeningForUpdates() {
++  if (position_override_) {
++    OnLocationUpdate(*position_override_);
++    return;
++  }
+   const bool effective_high_accuracy =
+       high_accuracy_hint_ && has_precise_permission_;
+ 
+@@ -101,6 +106,9 @@ void GeolocationImpl::QueryNextPosition(QueryNextPositionCallback callback) {
+   position_callback_ = std::move(callback);
+ 
+   if (current_result_) {
++    if (position_override_ && current_result_->is_position()) {
++      current_result_->get_position()->timestamp = base::Time::Now();
++    }
+     ReportCurrentPosition();
+   }
+   RecordUmaGeolocationImplClientId(client_id_);
+@@ -146,6 +154,7 @@ void GeolocationImpl::OnPermissionUpdated(
+     if (position_override_) {
+       // When an override is active, the overridden position is preserved as-is
+       // regardless of permission level, and provider updates remain disabled.
++      OnLocationUpdate(*position_override_);
+       return;
+     }
+     if (!has_precise_permission_ && IsPrecisePosition(current_result_.get())) {
