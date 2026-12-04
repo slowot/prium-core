@@ -207,6 +207,14 @@ check('5. Native stealth coverage: ICU/Blink TZ+Locale, Win10/11 fonts, Sandbox 
   assert.ok(combined.includes('"ada"'));
   assert.ok(combined.includes('"rdna-3"'));
   assert.ok(combined.includes('"xe-hpg"'));
+  assert.ok(combined.includes('PRIUM_FEAT_PROXY_DNS_FUSE'));
+  assert.ok(combined.includes('MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE ::1 , EXCLUDE localhost'));
+  assert.ok(combined.includes('kHostResolverRules'));
+  assert.ok(combined.includes('NavigatorEvents::maxTouchPoints'));
+  assert.ok(combined.includes('GetAvailablePointerAndHoverTypesImpl'));
+  assert.ok(combined.includes('ContextGL()->GetString(GL_RENDERER)'));
+  assert.ok(combined.includes('wgpu::AdapterType::CPU'));
+  assert.ok(!combined.includes('driver_ = String::FromUtf8(std::string_view(prium_cfg.webgl_renderer()))'));
 });
 
 check('6. BoringSSL JA4 permutation & HTTP/2 SETTINGS GREASE enabled cleanly', () => {

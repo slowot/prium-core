@@ -200,3 +200,95 @@ index 4083c0f..532db4e 100644
        return;
      }
      if (!has_precise_permission_ && IsPrecisePosition(current_result_.get())) {
+diff --git a/ui/base/pointer/pointer_device_win.cc b/ui/base/pointer/pointer_device_win.cc
+index 1111111..2222222
+--- a/ui/base/pointer/pointer_device_win.cc
++++ b/ui/base/pointer/pointer_device_win.cc
+@@ -11,6 +11,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/win/win_util.h"
+ 
+ namespace ui {
+@@ -18,6 +19,10 @@
+ namespace {
+ 
+ bool IsTouchDevicePresent() {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded()) {
++    return prium_cfg.max_touch_points() > 0u;
++  }
+   const int value = GetSystemMetrics(SM_DIGITIZER);
+   return (value & NID_READY) &&
+          ((value & NID_INTEGRATED_TOUCH) || (value & NID_EXTERNAL_TOUCH));
+@@ -48,6 +53,13 @@
+ }  // namespace
+ 
+ std::pair<int, int> GetAvailablePointerAndHoverTypesImpl() {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded()) {
++    if (prium_cfg.max_touch_points() == 0u) {
++      return {POINTER_TYPE_FINE, HOVER_TYPE_HOVER};
++    }
++    return {POINTER_TYPE_COARSE | POINTER_TYPE_FINE, HOVER_TYPE_HOVER};
++  }
+   // `IsDeviceUsedAsATablet()` guarantees that the device has a touch screen and
+   // has no keyboard connected. On Windows 10 it means that it has verified with
+   // `GetSystemMetrics(SM_CONVERTIBLESLATEMODE)`.
+@@ -73,6 +85,10 @@
+ }
+ 
+ int MaxTouchPoints() {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded()) {
++    return static_cast<int>(std::min<uint32_t>(prium_cfg.max_touch_points(), 20u));
++  }
+   return IsTouchDevicePresent() ? GetSystemMetrics(SM_MAXIMUMTOUCHES) : 0;
+ }
+ 
+@@ -84,6 +100,10 @@
+ }
+ 
+ std::vector<PointerDevice> GetPointerDevices() {
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded() && prium_cfg.max_touch_points() == 0u) {
++    return {};
++  }
+   std::vector<PointerDevice> result;
+   if (std::optional<std::vector<POINTER_DEVICE_INFO>> pointer_devices =
+           base::win::GetPointerDevices()) {
+diff --git a/third_party/blink/renderer/core/events/navigator_events.cc b/third_party/blink/renderer/core/events/navigator_events.cc
+index 1111111..2222222
+--- a/third_party/blink/renderer/core/events/navigator_events.cc
++++ b/third_party/blink/renderer/core/events/navigator_events.cc
+@@ -30,6 +30,11 @@
+ 
+ #include "third_party/blink/renderer/core/events/navigator_events.h"
+ 
++#include <algorithm>
++#include <cstdint>
++
++#include "base/prium_core/prium_shm_config.h"
++
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/navigator.h"
+@@ -39,7 +44,15 @@
+ 
+ int32_t NavigatorEvents::maxTouchPoints(Navigator& navigator) {
+   LocalDOMWindow* window = navigator.DomWindow();
+-  return window ? window->GetFrame()->GetSettings()->GetMaxTouchPoints() : 0;
++  if (!window) {
++    return 0;
++  }
++  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
++  if (prium_cfg.is_loaded()) {
++    return static_cast<int32_t>(
++        std::min<uint32_t>(prium_cfg.max_touch_points(), 20u));
++  }
++  return window->GetFrame()->GetSettings()->GetMaxTouchPoints();
+ }
+ 
+ }  // namespace blink

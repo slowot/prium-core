@@ -189,3 +189,62 @@ index a03063d..18a94ec 100644
    bool defer = false;
    if (resource_scheduler_client_) {
      resource_scheduler_request_handle_ =
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+index 1111111..2222222
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -36,6 +36,7 @@
+ #include "base/memory/scoped_refptr.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/numerics/safe_conversions.h"
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/sequence_checker.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+@@ -3546,6 +3547,10 @@
+   SSLConfigServiceMojo* ssl_config_service_raw = ssl_config_service.get();
+   builder.set_ssl_config_service(std::move(ssl_config_service));
+ 
++  const bool prium_has_proxy_rules =
++      params_->initial_proxy_config &&
++      !params_->initial_proxy_config->value().proxy_rules().empty();
++
+   if (!params_->initial_proxy_config &&
+       !params_->proxy_config_client_receiver.is_valid()) {
+     params_->initial_proxy_config =
+@@ -3704,6 +3709,12 @@
+   if (command_line->HasSwitch(switches::kHostResolverRules)) {
+     builder.set_host_mapping_rules(
+         command_line->GetSwitchValueASCII(switches::kHostResolverRules));
++  } else if (prium_core::PriumShmConfig::Get().HasFeature(
++                 prium_core::PRIUM_FEAT_PROXY_DNS_FUSE) ||
++             (prium_core::PriumShmConfig::Get().is_loaded() &&
++              prium_has_proxy_rules)) {
++    builder.set_host_mapping_rules(
++        "MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE ::1 , EXCLUDE localhost");
+   } else if (command_line->HasSwitch(switches::kHostRules)) {
+     LOG(WARNING)
+         << "The --" << switches::kHostRules
+diff --git a/chrome/browser/ui/startup/bad_flags_prompt.cc b/chrome/browser/ui/startup/bad_flags_prompt.cc
+index 1111111..2222222
+--- a/chrome/browser/ui/startup/bad_flags_prompt.cc
++++ b/chrome/browser/ui/startup/bad_flags_prompt.cc
+@@ -14,6 +14,7 @@
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/files/file_path.h"
++#include "base/prium_core/prium_shm_config.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/trace_event/memory_dump_manager.h"
+@@ -307,6 +308,10 @@
+ // for flags which are not available in about:flags.
+ #if !BUILDFLAG(IS_ANDROID)
+   for (const char* flag : kBadFlags) {
++    if (prium_core::PriumShmConfig::Get().is_loaded() &&
++        std::string_view(flag) == network::switches::kHostResolverRules) {
++      continue;
++    }
+     if (base::CommandLine::ForCurrentProcess()->HasSwitch(flag)) {
+       ShowBadFlagsInfoBar(web_contents, IDS_BAD_FLAGS_WARNING_MESSAGE, flag);
+       return;

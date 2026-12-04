@@ -4,10 +4,10 @@ Subject: [PATCH 003/012] WebGL packed-pixel glReadPixels guard & unmasked vendor
 Hardens WebGL/WebGL2 glReadPixels against packed 16-bit buffer overruns
 (GL_UNSIGNED_SHORT_5_6_5, GL_UNSIGNED_SHORT_4_4_4_4, GL_UNSIGNED_SHORT_5_5_5_1)
 via base::CheckedNumeric + base::span and spoofs UNMASKED_VENDOR/RENDERER
-without mutating readPixels vs toDataURL pixels.
+after native ContextGL()->GetString() timing execution without mutating pixels.
 
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 44aa417..3490f62 100644
+index 1111111..2222222
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -27,10 +27,14 @@
@@ -25,33 +25,45 @@ index 44aa417..3490f62 100644
  #include "base/byte_size.h"
  #include "base/compiler_specific.h"
  #include "base/feature_list.h"
-@@ -4358,6 +4362,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+@@ -4358,8 +4362,16 @@
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
+-        return WebGLAny(script_state,
+-                        String(ContextGL()->GetString(GL_RENDERER)));
++        const char* native_renderer =
++            reinterpret_cast<const char*>(ContextGL()->GetString(GL_RENDERER));
 +        const auto& prium_cfg = prium_core::PriumShmConfig::Get();
 +        if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_WEBGL_SPOOF) &&
 +            !prium_cfg.webgl_renderer().empty()) {
-+          return WebGLAny(script_state,
-+                          String::FromUtf8(std::string_view(prium_cfg.webgl_renderer())));
++          return WebGLAny(
++              script_state,
++              String::FromUtf8(std::string_view(prium_cfg.webgl_renderer())));
 +        }
-         return WebGLAny(script_state,
-                         String(ContextGL()->GetString(GL_RENDERER)));
++        return WebGLAny(script_state, String(native_renderer));
        }
-@@ -4367,6 +4377,12 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       SynthesizeGLError(
+           GL_INVALID_ENUM, "getParameter",
+@@ -4367,8 +4379,16 @@
        return ScriptValue::CreateNull(script_state->GetIsolate());
      case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
        if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
+-        return WebGLAny(script_state,
+-                        String(ContextGL()->GetString(GL_VENDOR)));
++        const char* native_vendor =
++            reinterpret_cast<const char*>(ContextGL()->GetString(GL_VENDOR));
 +        const auto& prium_cfg = prium_core::PriumShmConfig::Get();
 +        if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_WEBGL_SPOOF) &&
 +            !prium_cfg.webgl_vendor().empty()) {
-+          return WebGLAny(script_state,
-+                          String::FromUtf8(std::string_view(prium_cfg.webgl_vendor())));
++          return WebGLAny(
++              script_state,
++              String::FromUtf8(std::string_view(prium_cfg.webgl_vendor())));
 +        }
-         return WebGLAny(script_state,
-                         String(ContextGL()->GetString(GL_VENDOR)));
++        return WebGLAny(script_state, String(native_vendor));
        }
-@@ -5509,12 +5525,58 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+       SynthesizeGLError(
+           GL_INVALID_ENUM, "getParameter",
+@@ -5509,12 +5529,58 @@
    if (isContextLost() || !GetDrawingBuffer())
      return;
  

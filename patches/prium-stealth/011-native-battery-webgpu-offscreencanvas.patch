@@ -46,13 +46,14 @@ index 5d35a35..96e32c0 100644
  #include "services/metrics/public/cpp/ukm_builders.h"
  #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
  #include "third_party/blink/renderer/bindings/core/v8/v8_object_builder.h"
-@@ -104,6 +108,57 @@ GPUAdapter::GPUAdapter(
+@@ -104,6 +108,54 @@ GPUAdapter::GPUAdapter(
    }
    description_ = String::FromUtf8(info.device);
    driver_ = String::FromUtf8(info.description);
 +
 +  const auto& prium_cfg = prium_core::PriumShmConfig::Get();
-+  if (prium_cfg.HasFeature(prium_core::PRIUM_FEAT_WEBGL_SPOOF) &&
++  if (adapter_type_ != wgpu::AdapterType::CPU &&
++      prium_cfg.HasFeature(prium_core::PRIUM_FEAT_WEBGL_SPOOF) &&
 +      !prium_cfg.webgl_vendor().empty()) {
 +    const std::string lower_vendor = base::ToLowerASCII(prium_cfg.webgl_vendor());
 +    const std::string lower_renderer =
@@ -95,10 +96,6 @@ index 5d35a35..96e32c0 100644
 +    } else {
 +      vendor_ = String::FromUtf8(std::string_view(lower_vendor));
 +      architecture_ = "generic";
-+    }
-+    if (!prium_cfg.webgl_renderer().empty()) {
-+      description_ = String::FromUtf8(std::string_view(prium_cfg.webgl_renderer()));
-+      driver_ = String::FromUtf8(std::string_view(prium_cfg.webgl_renderer()));
 +    }
 +  }
    if (supportsPropertiesD3D) {
